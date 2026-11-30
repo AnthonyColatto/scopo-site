@@ -898,19 +898,23 @@ function renderSpread(si, opts={}){
       const wrap = el('div',{class:'it'+(mode==='edit'&&ui.sel&&ui.sel.id===it.id?' sel':''),style:{left:x+'px',top:y+'px',width:w+'px',height:h+'px',zIndex:10}});
       wrap.dataset.id=it.id; wrap.dataset.pi=pi;
       wrap.append(it.type==='shape'?renderShape(it,w,h,mode):renderProduct(it,w,h,mode));
-      // borda do bloco (destaque): fica por dentro do bloco, não muda o tamanho de nada
-      // (4 faixas com largura em fração de px: borda CSS arredonda para px inteiro e sairia mais fina no PDF)
-      if(it.type==='product' && it.style.bdOn){ const t=Math.max(0.1,it.style.bdW||0.5)*MM, c=it.style.bd||'#111111', ring=el('div',{class:'bd-ring',style:{position:'absolute',inset:'0',pointerEvents:'none',zIndex:'2'}});
-        [{left:0,top:0,width:w,height:t},{left:0,top:h-t,width:w,height:t},{left:0,top:0,width:t,height:h},{left:w-t,top:0,width:t,height:h}].forEach(q=>ring.append(el('div',{style:{position:'absolute',left:q.left+'px',top:q.top+'px',width:q.width+'px',height:q.height+'px',background:c}})));
-        wrap.append(ring); }
-      // divisórias valem também para bloco com fundo colorido (destaque): antes sumiam
+      // divisórias valem também para bloco com fundo colorido (destaque); o bloco pode ter cor própria nelas
       if(pg.lines && it.type==='product'){
-        if(it.c+it.cs<g.cols) wrap.append(el('div',{class:'ln-r',style:{background:pg.divider}}));
-        if(it.r+it.rs<g.free) wrap.append(el('div',{class:'ln-b',style:{background:pg.divider}}));
+        const lc=it.style.lnC||pg.divider;
+        if(it.c+it.cs<g.cols) wrap.append(el('div',{class:'ln-r',style:{background:lc}}));
+        if(it.r+it.rs<g.free) wrap.append(el('div',{class:'ln-b',style:{background:lc}}));
       }
       if(mode==='edit' && ui.sel && ui.sel.id===it.id) wrap.append(el('div',{class:'handle',title:'Arraste para ocupar mais blocos'}));
       root.append(wrap);
     }
+    // divisórias com cor própria: a linha da esquerda e a de cima pertencem ao vizinho; o trecho que encosta
+    // no bloco ganha a cor dele (só o trecho, o resto da página continua com a cor da lâmina)
+    if(pg.lines){ const R=i=>({x:ox+(g.x+i.c*g.cw)*MM, y:(g.y+i.r*g.ch)*MM, w:i.cs*g.cw*MM, h:i.rs*g.ch*MM}), I=9;
+      for(const it of pg.items){ if(it.type!=='product'||!it.style.lnC) continue; const a=R(it);
+        for(const n of pg.items){ if(n===it||n.type!=='product') continue; const b=R(n);
+          if(n.c+n.cs===it.c && n.r<it.r+it.rs && it.r<n.r+n.rs){ const y0=Math.max(b.y+I,a.y), y1=Math.min(b.y+b.h-I,a.y+a.h); if(y1>y0) root.append(el('div',{class:'ln-own',style:{position:'absolute',left:(a.x-1)+'px',top:y0+'px',width:'1px',height:(y1-y0)+'px',background:it.style.lnC,zIndex:11,pointerEvents:'none'}})); }
+          if(n.r+n.rs===it.r && n.r+n.rs<g.free && n.c<it.c+it.cs && it.c<n.c+n.cs){ const x0=Math.max(b.x+I,a.x), x1=Math.min(b.x+b.w-I,a.x+a.w); if(x1>x0) root.append(el('div',{class:'ln-own',style:{position:'absolute',left:x0+'px',top:(a.y-1)+'px',width:(x1-x0)+'px',height:'1px',background:it.style.lnC,zIndex:11,pointerEvents:'none'}})); }
+        } } }
     // rodapé
     if(pg.footer.on){
       const f=pg.footer; const fh=f.h*MM;
@@ -1319,8 +1323,8 @@ function inspProduct(box,it,pi){
   const c4=el('div',{class:'sec'}, H('Estilo do bloco'),
     bgEditor(st, `${dims(blockMM(it,pi).w, blockMM(it,pi).h)} para este bloco.`),
     el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',title:'Deixa ver o fundo ou a zona da lâmina',onclick:()=>{st.bg='transparent'; st.grad=false; st.bgImg=null; st.bmode='cor'; changed({insp:true});}},'Sem fundo (transparente)'), el('button',{class:'btn sm ghost',onclick:()=>{st.bg='#ffffff'; st.grad=false; st.bgImg=null; st.bmode='cor'; changed({insp:true});}},'Branco')),
-    chk(st,'bdOn','Borda em volta do bloco',()=>{ if(st.bdOn&&!st.bd) st.bd='#111111'; if(st.bdOn&&!st.bdW) st.bdW=0.5; renderInsp(); }),
-    st.bdOn?el('div',{class:'row2'}, F('Cor da borda', color(st,'bd')), F('Espessura (mm)', numIn(st,'bdW',{step:0.1,min:0.1,max:4}))):null,
+    (()=>{ const i=el('input',{type:'checkbox'}); i.checked=!!st.lnC; i.addEventListener('change',()=>{ st.lnC=i.checked?(st.lnC||P.pages[pi].divider||'#2e7d32'):null; changed({insp:true}); }); return el('label',{class:'chk',title:'Muda só as divisórias em volta deste bloco; o resto da lâmina continua igual'},i,'Cor própria nas divisórias em volta deste bloco'); })(),
+    st.lnC?F('Cor das divisórias deste bloco', color(st,'lnC')):null,
     el('div',{class:'row2'}, F('Título', color(st,'title')), F('Preço', color(st,'price'))),
     el('div',{class:'row2'}, F('Faixa da tag', color(st,'tagBg')), F('Texto da tag', color(st,'tagFg'))),
     F('Tag', seg(st,'tagStyle',[['faixa','Faixas'],['dash','Bloco tracejado']])),
