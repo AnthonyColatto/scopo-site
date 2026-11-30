@@ -818,8 +818,11 @@ function renderProduct(it, wpx, hpx, mode){
 function fitCards(root){
   root.querySelectorAll('.card[data-fs]').forEach(card=>{
     let fs=+card.dataset.fs; const boxes=[...card.querySelectorAll('.fitbox')];
+    // zoom/deslocamento da foto não entra na conta: só a foto cresce, o texto fica como está
+    const fotos=[...card.querySelectorAll('.imgflex>i')].map(i=>[i,i.style.transform]); fotos.forEach(([i])=>i.style.transform='none');
     const over=()=>boxes.some(b=>b.scrollHeight>b.clientHeight+1.5||b.scrollWidth>b.clientWidth+1.5);
     let n=0; while(n<16 && over()){ fs*=0.95; card.style.fontSize=fs+'px'; n++; }
+    fotos.forEach(([i,t])=>i.style.transform=t);
     // modo livre: cada peça se ajusta sozinha ao próprio tamanho
     card.querySelectorAll('.ffit').forEach(b=>{ let f=parseFloat(getComputedStyle(b).fontSize), k=0;
       while(k<24 && (b.scrollHeight>b.clientHeight+1.5||b.scrollWidth>b.clientWidth+1.5)){ f*=0.93; b.style.fontSize=f+'px'; b.style.setProperty('--fs',f+'px'); k++; } });
@@ -895,7 +898,13 @@ function renderSpread(si, opts={}){
       const wrap = el('div',{class:'it'+(mode==='edit'&&ui.sel&&ui.sel.id===it.id?' sel':''),style:{left:x+'px',top:y+'px',width:w+'px',height:h+'px',zIndex:10}});
       wrap.dataset.id=it.id; wrap.dataset.pi=pi;
       wrap.append(it.type==='shape'?renderShape(it,w,h,mode):renderProduct(it,w,h,mode));
-      if(pg.lines && it.type==='product' && !it.style.grad && (it.style.bg==='#ffffff'||it.style.bg==='transparent')){
+      // borda do bloco (destaque): fica por dentro do bloco, não muda o tamanho de nada
+      // (4 faixas com largura em fração de px: borda CSS arredonda para px inteiro e sairia mais fina no PDF)
+      if(it.type==='product' && it.style.bdOn){ const t=Math.max(0.1,it.style.bdW||0.5)*MM, c=it.style.bd||'#111111', ring=el('div',{class:'bd-ring',style:{position:'absolute',inset:'0',pointerEvents:'none',zIndex:'2'}});
+        [{left:0,top:0,width:w,height:t},{left:0,top:h-t,width:w,height:t},{left:0,top:0,width:t,height:h},{left:w-t,top:0,width:t,height:h}].forEach(q=>ring.append(el('div',{style:{position:'absolute',left:q.left+'px',top:q.top+'px',width:q.width+'px',height:q.height+'px',background:c}})));
+        wrap.append(ring); }
+      // divisórias valem também para bloco com fundo colorido (destaque): antes sumiam
+      if(pg.lines && it.type==='product'){
         if(it.c+it.cs<g.cols) wrap.append(el('div',{class:'ln-r',style:{background:pg.divider}}));
         if(it.r+it.rs<g.free) wrap.append(el('div',{class:'ln-b',style:{background:pg.divider}}));
       }
@@ -1310,6 +1319,8 @@ function inspProduct(box,it,pi){
   const c4=el('div',{class:'sec'}, H('Estilo do bloco'),
     bgEditor(st, `${dims(blockMM(it,pi).w, blockMM(it,pi).h)} para este bloco.`),
     el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',title:'Deixa ver o fundo ou a zona da lâmina',onclick:()=>{st.bg='transparent'; st.grad=false; st.bgImg=null; st.bmode='cor'; changed({insp:true});}},'Sem fundo (transparente)'), el('button',{class:'btn sm ghost',onclick:()=>{st.bg='#ffffff'; st.grad=false; st.bgImg=null; st.bmode='cor'; changed({insp:true});}},'Branco')),
+    chk(st,'bdOn','Borda em volta do bloco',()=>{ if(st.bdOn&&!st.bd) st.bd='#111111'; if(st.bdOn&&!st.bdW) st.bdW=0.5; renderInsp(); }),
+    st.bdOn?el('div',{class:'row2'}, F('Cor da borda', color(st,'bd')), F('Espessura (mm)', numIn(st,'bdW',{step:0.1,min:0.1,max:4}))):null,
     el('div',{class:'row2'}, F('Título', color(st,'title')), F('Preço', color(st,'price'))),
     el('div',{class:'row2'}, F('Faixa da tag', color(st,'tagBg')), F('Texto da tag', color(st,'tagFg'))),
     F('Tag', seg(st,'tagStyle',[['faixa','Faixas'],['dash','Bloco tracejado']])),
@@ -1634,6 +1645,20 @@ function openBatch(){
     el('div',{class:'acts',style:{padding:0}}, el('button',{class:'btn pri',onclick:()=>{ const f=$('#f-imgs'); f.value=''; f.onchange=()=>{ close(); runBatch([...f.files], rmC.checked); }; f.click(); }},'Escolher imagens…')),
   ));
   const close=m.close;
+}
+// logos em lote pelo código: 34543.png (ou "34543 dewalt.png") vira o logo do produto com esse código
+async function runLogoCodes(files){
+  const all=[]; P.pages.forEach(pg=>pg.items.forEach(i=>i.type==='product'&&all.push(i))); P.tray.forEach(i=>all.push(i));
+  const t=toast(`Logos 0/${files.length}…`,0); let hit=0, k=0; const sem=[];
+  for(const f of files){
+    k++; t.firstChild.textContent=`Logos ${k}/${files.length}…`;
+    const codes=(f.name.replace(/\.[^.]+$/,'').match(/\d{3,}/g)||[]);
+    const alvo=all.filter(i=> codes.some(c=> String(i.code||'').split(/[\/,; ]+/).includes(c) || (i.variants||[]).some(v=>String(v.code)===c)));
+    if(!alvo.length){ sem.push(f.name); continue; }
+    const id=await logoFile(f); alvo.forEach(i=>{ i.logo=id; }); hit+=alvo.length;
+  }
+  t.remove(); changed({tray:true,insp:true,now:true});
+  toast(`<b>${hit}</b> produto(s) com logo novo${sem.length?` · sem produto com esse código: ${esc(sem.slice(0,3).join(', '))}${sem.length>3?'…':''}`:''}`,6000);
 }
 async function runBatch(files, rm){
   const all=[]; P.pages.forEach(pg=>pg.items.forEach(i=>i.type==='product'&&all.push(i))); P.tray.forEach(i=>all.push(i));
@@ -2463,10 +2488,10 @@ function openBrands(){
   const pretoC=el('input',{type:'checkbox',checked:logoPretoPref(),onchange:e=>logoPretoPref(e.target.checked)});
   const todos=async()=>{ const ks=Object.keys(P.brands).filter(k=>asset(P.brands[k])); const t=toast('Deixando os logos em preto 100%…',0); for(const k of ks) P.brands[k]=await logoPretoDe(P.brands[k]); t.remove(); changed({now:true}); draw(); toast(`<b>${ks.length}</b> logo(s) em preto 100%, sem fundo e recortados. Ctrl+Z desfaz.`); };
   modal('Logos das marcas', el('div',{},
-    el('p',{class:'fine',style:{marginTop:0}},'Suba vários logos de uma vez: o nome do arquivo é o nome da marca, igual está na planilha (DEWALT.png, GEDORE red.png, VONIXX.svg). Todo produto daquela marca passa a usar o logo. Um logo anexado direto no produto continua valendo só para ele.'),
+    el('p',{class:'fine',style:{marginTop:0}},'Suba vários logos de uma vez: o nome do arquivo é o nome da marca, igual está na planilha (DEWALT.png, GEDORE red.png, VONIXX.svg). Todo produto daquela marca passa a usar o logo. Em "Logos por código", o nome do arquivo é o código do produto (34543.png) e o logo vale só para ele.'),
     spec('Formato recomendado','PNG com fundo transparente ou SVG, 600 px de largura, sem margem sobrando em volta.'),
     el('label',{class:'chk',style:{padding:'2px 0 8px'}},pretoC,'Remover fundo e deixar preto 100% (recortado) ao subir logos'),
-    el('div',{class:'acts',style:{padding:'4px 0 12px'}}, el('button',{class:'btn pri',onclick:()=>{ const f=$('#f-brands'); f.value=''; f.onchange=async()=>{ await uploadBrands([...f.files]); draw(); }; f.click(); }},'Subir logos em lote…'), Object.keys(P.brands).length?el('button',{class:'btn',onclick:todos},'Deixar todos em preto 100%'):null),
+    el('div',{class:'acts',style:{padding:'4px 0 12px'}}, el('button',{class:'btn pri',onclick:()=>{ const f=$('#f-brands'); f.value=''; f.onchange=async()=>{ await uploadBrands([...f.files]); draw(); }; f.click(); }},'Subir logos em lote…'), el('button',{class:'btn',title:'O nome do arquivo é o código do produto: 34543.png. O logo vale só para esse produto.',onclick:()=>{ const f=$('#f-brands'); f.value=''; f.onchange=async()=>{ await runLogoCodes([...f.files]); draw(); }; f.click(); }},'Logos por código…'), Object.keys(P.brands).length?el('button',{class:'btn',onclick:todos},'Deixar todos em preto 100%'):null),
     grid));
 }
 
