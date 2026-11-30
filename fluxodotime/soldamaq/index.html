@@ -126,7 +126,7 @@ details.grp[open]{padding-bottom:10px}
 .guide{position:absolute;background:#ff2dbd;z-index:95;pointer-events:none}
 
 /* product typography */
-.ttl{font-weight:800;text-transform:uppercase;letter-spacing:-.01em;line-height:1.02;text-wrap:balance}
+.ttl{font-weight:800;text-transform:uppercase;letter-spacing:-.01em;line-height:1.02;text-wrap:balance;white-space:pre-line}
 .tags{display:flex;flex-direction:column;gap:.18em}
 .tag{display:inline-block;font-weight:800;text-transform:uppercase;font-size:.6em;line-height:1.12;padding:.16em .4em .12em;max-width:100%}
 .tag.dash{border:.14em dashed currentColor;background:transparent!important;padding:.35em .55em;font-size:.62em;line-height:1.22}
@@ -1262,7 +1262,7 @@ function inspProduct(box,it,pi){
   const st=it.style;
   box.append(el('div',{class:'kind'},el('b'),`Produto · ${pgName(pi,1)} · ${it.cs}×${it.rs} blocos`));
   const c1=el('div',{class:'sec'}, H('Conteúdo'),
-    F('Descrição', txt(it,'desc',{area:true,rows:2})),
+    F('Descrição · Enter quebra a linha onde você quiser', txt(it,'desc',{area:true,rows:3})),
     el('div',{class:'row2'}, F('Código', txt(it,'code')), F('Marca (texto)', txt(it,'brand'))),
     F('Seção', txt(it,'section',{ph:'Ex.: CONSTRUÇÃO - PINTURA'})),
     F('Tags · uma faixa por linha', txt(it,'tags',{area:true,rows:3,ph:'Sem bateria e sem carregador'})),
@@ -2874,7 +2874,7 @@ function ddInspOffer(box,p,o,i){
   if(b.live) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{ setMode('tab'); if(b.live.pi>=0){ ui.spread=spreadOf(b.live.pi); ui.sel={id:o.ref}; } renderAll(); }},'Abrir no tabloide')));
   box.append(link);
   box.append(el('div',{class:'sec'}, H('Texto só nesta peça'),
-    F('Descrição', txt(px,'desc',{area:true,rows:2})), F('Tags · uma por linha', txt(px,'tags',{area:true,rows:2})),
+    F('Descrição · Enter quebra a linha', txt(px,'desc',{area:true,rows:3})), F('Tags · uma por linha', txt(px,'tags',{area:true,rows:2})),
     el('div',{class:'row2'}, F('Código', txt(px,'code')), F('Observação', txt(px,'note')))));
   const pr=el('div',{class:'sec'}, H('Preço só nesta peça'));
   if(base.variants&&base.variants.length) pr.append(el('div',{class:'hint'},`${base.variants.length} variações: os preços vêm do tabloide.`));
