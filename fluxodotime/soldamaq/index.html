@@ -902,7 +902,9 @@ function renderSpread(si, opts={}){
       wrap.append(it.type==='shape'?renderShape(it,w,h,mode):renderProduct(it,w,h,mode));
       // divisórias valem também para bloco com fundo colorido (destaque); o bloco pode ter cor própria nelas
       if(pg.lines && it.type==='product'){
-        const lc=it.style.lnC||pg.divider;
+        // ordem: cor própria do bloco > cor da sessão (marcador lateral) > cor das divisórias da lâmina
+        const sec=pg.lineSec!==false && pg.sections.find(x=>it.r>=x.from&&it.r<=Math.min(x.to,g.free-1));
+        const lc=it.style.lnC||(sec&&sec.color)||pg.divider;
         if(it.c+it.cs<g.cols) wrap.append(el('div',{class:'ln-r',style:{background:lc}}));
         if(it.r+it.rs<g.free) wrap.append(el('div',{class:'ln-b',style:{background:lc}}));
       }
@@ -1271,6 +1273,7 @@ function inspProduct(box,it,pi){
     el('div',{class:'acts'},
       imgPick(id=>{it.img=id; changed({insp:true});},'Foto do produto'),
       it.img?fundoSeg(it):null,
+      it.img?el('button',{class:'btn sm',title:'Corta as bordas da foto (por exemplo, para estreitar o produto). A foto original fica guardada.',onclick:()=>openCrop(it)},P.cropSrc&&P.cropSrc[it.img]?'Cortar foto ✓':'Cortar foto'):null,
       apiCodes(it).length?el('button',{class:'btn sm',title:'Busca a foto pelo código no sistema da Soldamaq',onclick:()=>apiOne(it)},'Puxar do sistema'):null,
       el('button',{class:'btn sm',title:'Com a opção ligada em Logos das marcas, o logo entra sem fundo, em preto 100% e recortado',onclick:()=>pickOne(async f=>{ it.logo=await logoFile(f); changed({insp:true}); })},'Logo fornecedor'),
       it.logo?el('button',{class:'btn sm',title:'Tira o fundo, deixa o logo todo em preto 100% e recorta',onclick:async()=>{ it.logo=await logoPretoDe(it.logo); changed({insp:true}); toast('Logo em preto 100%, sem fundo e recortado'); }},'Logo preto 100%'):null,
@@ -1451,6 +1454,7 @@ function inspPage(box){
       el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{ const keys=['bg','bg2','bg3','mid','grad','gtype','angle','cx','cy','bgImg','fit','bmode','zones']; P.pages.forEach(o=>{ if(o!==pg) keys.forEach(k=>o[k]=k==='zones'?JSON.parse(JSON.stringify(pg.zones||[])):pg[k]); }); changed({insp:true}); toast('Fundo e zonas aplicados em todas as lâminas'); }},'Aplicar em todas as lâminas')),
       zonesBox(pg),
       el('div',{class:'row2'}, F('Divisórias', color(pg,'divider')), el('div',{style:{alignSelf:'end'}}, chk(pg,'lines','Mostrar'))),
+      (()=>{ const i=el('input',{type:'checkbox'}); i.checked=pg.lineSec!==false; i.addEventListener('change',()=>{ pg.lineSec=i.checked?undefined:false; changed(); }); return el('label',{class:'chk',title:'Os produtos dentro de cada sessão usam a cor do marcador lateral nas divisórias. A cor acima vale para o que está fora de sessão.'},i,'Divisórias na cor da sessão'); })(),
       H('Marcadores de sessão'));
     s.append(el('div',{class:'list-it',style:{color:'var(--ui-mute)',fontSize:'11px'}},el('span'),el('span',{},'Sessão'),el('span',{},'Linha'),el('span',{},'até'),el('span')));
     pg.sections.forEach((sc,i)=>{
@@ -1644,12 +1648,54 @@ async function logoPretoDe(id){ const src=asset(id); if(!src) return id; return 
 function cutReg(cut, orig){ if(cut&&orig&&cut!==orig) (P.cutSrc=P.cutSrc||{})[cut]=orig; return cut; }
 async function loadImageFile(file, rm){ const src=await readURL(file); if(!rm) return addAsset(src); const orig=addAsset(src); return cutReg(addAsset(await removeBg(src)), orig); }
 async function reprocess(id){ const src=asset(id); if(!src) return id; return cutReg(addAsset(await removeBg(src)), (P.cutSrc&&P.cutSrc[id])||id); }
+// Corte da foto: recorta o pedaço escolhido da foto original, na resolução original, sem recompressão (PNG).
+// P.cropSrc guarda {foto cortada: {src: foto de origem, x, y, w, h em fração}} para refazer ou desfazer o corte.
+async function cropAsset(srcId, b){
+  const cr=P.cropSrc=P.cropSrc||{}, eq=(a,c)=>Math.abs(a-c)<1e-4;
+  const ja=Object.keys(cr).find(k=>cr[k].src===srcId&&eq(cr[k].x,b.x)&&eq(cr[k].y,b.y)&&eq(cr[k].w,b.w)&&eq(cr[k].h,b.h)&&asset(k)); if(ja) return ja;
+  const im=await loadImg(asset(srcId)), nw=im.naturalWidth, nh=im.naturalHeight;
+  const sx=Math.round(b.x*nw), sy=Math.round(b.y*nh), sw=Math.max(1,Math.round(b.w*nw)), sh=Math.max(1,Math.round(b.h*nh));
+  const cv=document.createElement('canvas'); cv.width=sw; cv.height=sh; cv.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,sw,sh);
+  const id=addAsset(cv.toDataURL('image/png')); cr[id]={src:srcId,x:b.x,y:b.y,w:b.w,h:b.h}; return id;
+}
+function openCrop(it){
+  const cr=P.cropSrc&&P.cropSrc[it.img], base=cr?cr.src:it.img, src=asset(base); if(!src) return;
+  const b=cr?{x:cr.x,y:cr.y,w:cr.w,h:cr.h}:{x:0,y:0,w:1,h:1};
+  const img=el('img',{src,draggable:'false',style:{display:'block',maxWidth:'100%',maxHeight:'52vh',userSelect:'none'}});
+  // a sombra fora do corte fica numa camada recortada; o retângulo e as alças ficam por cima, sem corte nas bordas
+  const sombra=el('div',{style:{position:'absolute',boxShadow:'0 0 0 9999px rgba(0,0,0,.6)'}});
+  const mascara=el('div',{style:{position:'absolute',inset:'0',overflow:'hidden',pointerEvents:'none'}},sombra);
+  const rect=el('div',{style:{position:'absolute',outline:'1px solid #ffd400',cursor:'move'}}); rect.dataset.h='move';
+  ['nw','n','ne','e','se','s','sw','w'].forEach(h=>{ const p={nw:[0,0],n:[50,0],ne:[100,0],e:[100,50],se:[100,100],s:[50,100],sw:[0,100],w:[0,50]}[h];
+    const d=el('div',{style:{position:'absolute',left:p[0]+'%',top:p[1]+'%',width:'12px',height:'12px',margin:'-6px 0 0 -6px',background:'#ffd400',border:'2px solid #111',borderRadius:'2px',cursor:h+'-resize'}}); d.dataset.h=h; rect.append(d); });
+  const stage=el('div',{style:{position:'relative',display:'inline-block',margin:'10px',background:'repeating-conic-gradient(#3a3f48 0 25%,#2a2e35 0 50%) 0 0/16px 16px',touchAction:'none'}},img,mascara,rect);
+  const info=el('div',{class:'hint',style:{marginTop:'8px'}});
+  const draw=()=>{ const q={left:b.x*100+'%',top:b.y*100+'%',width:b.w*100+'%',height:b.h*100+'%'}; Object.assign(rect.style,q); Object.assign(sombra.style,q); const nw=img.naturalWidth||0, nh=img.naturalHeight||0; info.textContent=nw?`Corte: ${Math.round(b.w*nw)} × ${Math.round(b.h*nh)} px (original ${nw} × ${nh} px). Sai na resolução original, sem perder qualidade.`:''; };
+  // foto pequena aparece ampliada na tela (só a visualização; o corte usa os pixels da original)
+  img.onload=()=>{ const k=Math.min(640/img.naturalWidth, (innerHeight*0.52)/img.naturalHeight); img.style.width=Math.round(img.naturalWidth*k)+'px'; img.style.height=Math.round(img.naturalHeight*k)+'px'; img.style.maxWidth='none'; img.style.maxHeight='none'; draw(); }; draw();
+  let d=null;
+  stage.addEventListener('pointerdown',e=>{ const h=e.target.dataset&&e.target.dataset.h; if(!h) return; e.preventDefault(); stage.setPointerCapture(e.pointerId); d={h,x:e.clientX,y:e.clientY,b:{...b}}; });
+  stage.addEventListener('pointermove',e=>{ if(!d) return; const r=img.getBoundingClientRect(), dx=(e.clientX-d.x)/r.width, dy=(e.clientY-d.y)/r.height, o=d.b, M=0.04;
+    let x0=o.x, y0=o.y, x1=o.x+o.w, y1=o.y+o.h;
+    if(d.h==='move'){ const mx=Math.max(-x0,Math.min(1-x1,dx)), my=Math.max(-y0,Math.min(1-y1,dy)); x0+=mx; x1+=mx; y0+=my; y1+=my; }
+    else { if(d.h.includes('w')) x0=Math.max(0,Math.min(x1-M,o.x+dx)); if(d.h.includes('e')) x1=Math.min(1,Math.max(x0+M,o.x+o.w+dx)); if(d.h.includes('n')) y0=Math.max(0,Math.min(y1-M,o.y+dy)); if(d.h.includes('s')) y1=Math.min(1,Math.max(y0+M,o.y+o.h+dy)); }
+    b.x=x0; b.y=y0; b.w=x1-x0; b.h=y1-y0; draw(); });
+  const fim=()=>{ d=null; }; stage.addEventListener('pointerup',fim); stage.addEventListener('pointercancel',fim);
+  const m=modal('Cortar foto', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0}},'Arraste as alças amarelas para cortar as bordas da foto (por exemplo, estreitar o produto) e arraste o meio para mover o corte. A foto original fica guardada: dá para cortar de novo ou tirar o corte quando quiser.'),
+    el('div',{style:{textAlign:'center'}},stage), info,
+    el('div',{class:'acts',style:{padding:'12px 0 0'}},
+      el('button',{class:'btn',onclick:()=>{ it.img=base; m.close(); changed({insp:true}); toast('Foto sem corte'); }},'Sem corte'),
+      el('button',{class:'btn pri',onclick:async()=>{ const cheio=b.x<0.001&&b.y<0.001&&b.w>0.999&&b.h>0.999; it.img=cheio?base:await cropAsset(base,b); m.close(); changed({insp:true}); toast(cheio?'Foto sem corte':'Foto cortada'); }},'Aplicar corte'))));
+}
 function fundoSeg(it){
-  const cs=P.cutSrc||{}, semFundo=!!cs[it.img];
-  const b=(lbl,on,fn,tt)=>el('button',{class:on?'on':'',title:tt,onclick:fn},lbl);
-  return el('div',{class:'seg',style:{width:'auto'}},
-    b('Com fundo',!semFundo,()=>{ if(!semFundo) return; const o=cs[it.img]; if(!asset(o)) return toast('Não tenho a foto original desta imagem. Suba a foto de novo para usar com fundo.'); it.img=o; changed({insp:true}); },'Usa a foto como ela veio, com o fundo'),
-    b('Sem fundo',semFundo,async()=>{ if(semFundo) return; const ja=Object.keys(cs).find(k=>cs[k]===it.img&&asset(k)); const t=ja?null:toast('Tirando o fundo…',0); it.img=ja||await reprocess(it.img); if(t) t.remove(); changed({insp:true}); },'Tira o fundo e recorta a foto (a original fica guardada)'));
+  // foto cortada: o com/sem fundo vale para a foto de origem e o corte sai (as duas versões têm enquadramentos diferentes)
+  const crp=P.cropSrc&&P.cropSrc[it.img], base=crp?crp.src:it.img, cs=P.cutSrc||{}, semFundo=!!cs[base];
+  const aviso=()=>{ if(crp) toast('O corte saiu ao trocar o fundo. Corte de novo se precisar.'); };
+  const b=(lbl,on,fn,tt)=>el('button',{class:on?'on':'',title:tt,onclick:fn,style:{whiteSpace:'nowrap',padding:'0 10px'}},lbl);
+  return el('div',{class:'seg',style:{width:'auto',flex:'none'}},
+    b('Com fundo',!semFundo,()=>{ if(!semFundo) return; const o=cs[base]; if(!asset(o)) return toast('Não tenho a foto original desta imagem. Suba a foto de novo para usar com fundo.'); it.img=o; aviso(); changed({insp:true}); },'Usa a foto como ela veio, com o fundo'),
+    b('Sem fundo',semFundo,async()=>{ if(semFundo) return; const ja=Object.keys(cs).find(k=>cs[k]===base&&asset(k)); const t=ja?null:toast('Tirando o fundo…',0); it.img=ja||await reprocess(base); if(t) t.remove(); aviso(); changed({insp:true}); },'Tira o fundo e recorta a foto (a original fica guardada)'));
 }
 function pickOne(cb){ const f=$('#f-one'); f.value=''; f.onchange=()=>{ if(f.files[0]) cb(f.files[0]); }; f.click(); }
 
@@ -2095,8 +2141,12 @@ async function downloadTemplate(){ const X=await needLib('XLSX',LIB.xlsx);
 /* =====================================================================
    SALVAR NO FLUXO · projeto
    ===================================================================== */
-function projectJSON(){ const used=new Set(); const scan=(o,top)=>{ if(!o||typeof o!=='object') return; for(const k in o){ if(top&&k==='cutSrc') continue; const v=o[k]; if(typeof v==='string'&&ASSETS[v]) used.add(v); else scan(v);} }; scan(P,true);
-  let proj=P; if(P.cutSrc){ const cs={}; for(const k in P.cutSrc) if(used.has(k)&&ASSETS[P.cutSrc[k]]){ cs[k]=P.cutSrc[k]; } Object.values(cs).forEach(v=>used.add(v)); proj=Object.assign({},P,{cutSrc:cs}); }
+function projectJSON(){ const used=new Set(); const scan=(o,top)=>{ if(!o||typeof o!=='object') return; for(const k in o){ if(top&&(k==='cutSrc'||k==='cropSrc')) continue; const v=o[k]; if(typeof v==='string'&&ASSETS[v]) used.add(v); else scan(v);} }; scan(P,true);
+  let proj=P; if(P.cutSrc||P.cropSrc){ const cs={}, cp={}; let mudou=true;
+    while(mudou){ mudou=false;
+      for(const k in (P.cropSrc||{})) if(!cp[k]&&used.has(k)&&ASSETS[P.cropSrc[k].src]){ cp[k]=P.cropSrc[k]; used.add(cp[k].src); mudou=true; }
+      for(const k in (P.cutSrc||{})) if(!cs[k]&&used.has(k)&&ASSETS[P.cutSrc[k]]){ cs[k]=P.cutSrc[k]; used.add(cs[k]); mudou=true; } }
+    proj=Object.assign({},P); if(P.cutSrc) proj.cutSrc=cs; if(P.cropSrc) proj.cropSrc=cp; }
   const a={}; used.forEach(k=>a[k]=ASSETS[k]); return JSON.stringify({app:'tabloide-soldamaq',v:1,savedAt:new Date().toISOString(),project:proj,assets:a}); }
 $('#b-save').onclick=()=>{
   try{ localStorage.setItem('soldamaq-tabloide', projectJSON()); const t=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); toast(`Projeto salvo às <b>${t}</b>. Nesta prévia fica no navegador; na plataforma grava direto no FLUXO.`); }
