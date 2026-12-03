@@ -430,6 +430,28 @@ function asset(id){ return id && ASSETS[id] ? ASSETS[id] : null; }
 function addAsset(dataURL){ const id='a'+uid(); ASSETS[id]=dataURL; return id; }
 
 const THEME = { green:'#1d7a35', dark:'#16502a', yellow:'#ffe100', navy:'#1b2a57', red:'#e3141b', ink:'#111111' };
+/* PALETA SOLDAMAQ · bandeira do Brasil. Sessões em cores sólidas e fortes, alternando verde, azul e amarelo;
+   o destaque de cada sessão entra chapado no pastel da cor dela (bem suave) e continua editável. */
+const BR_PAL = ['#009c3b','#002776','#ffd100','#00662f','#1351b4','#f2a900','#0a7fc2','#4c9a2a'];
+const BR_NOMES = ['Verde bandeira','Azul bandeira','Amarelo bandeira','Verde mata','Azul royal','Amarelo ouro','Azul céu','Verde folha'];
+function hexRGB(h){ const m=/^#?([0-9a-f]{6})$/i.exec(String(h||'').trim()); if(!m) return null; const n=parseInt(m[1],16); return [n>>16,(n>>8)&255,n&255]; }
+function pastel(h,t=.84){ const c=hexRGB(h); if(!c) return '#f2f5f2'; return '#'+c.map(v=>Math.round(v+(255-v)*t).toString(16).padStart(2,'0')).join(''); }
+// texto do marcador: branco nas cores escuras, preto 100% (#111 = K100 no PDF) nos amarelos
+function inkOn(h){ const c=hexRGB(h); if(!c) return '#ffffff'; const [r,g,b]=c.map(v=>{ v/=255; return v<=.03928?v/12.92:((v+.055)/1.055)**2.4; }); return (.2126*r+.7152*g+.0722*b)>.45?'#111111':'#ffffff'; }
+// cor de uma sessão: a mesma sessão usa a mesma cor no tabloide inteiro; sessão nova pega a próxima cor da paleta
+function secColor(label){ const k=norm(label||''); for(const pg of P.pages) for(const x of pg.sections) if(k && norm(x.label)===k && x.color) return x.color;
+  const used=new Set(); P.pages.forEach(pg=>pg.sections.forEach(x=>used.add(String(x.color).toLowerCase())));
+  return BR_PAL.find(c=>!used.has(c)) || BR_PAL[new Set(P.pages.flatMap(pg=>pg.sections.map(x=>norm(x.label)))).size%BR_PAL.length]; }
+function secOfItem(it,pg){ return pg.sections.find(x=>it.r>=x.from&&it.r<=x.to); }
+// destaque chapado no pastel da sessão; se o texto estava claro (estilo escuro), volta para escuro para continuar legível
+function tintPastel(it,pg){ const sc=secOfItem(it,pg); const c=pastel(sc?sc.color:(pg.divider||BR_PAL[0])); const st=it.style;
+  Object.assign(st,{bg:c,bg2:c,bg3:'',grad:false,bmode:'cor',bgImg:null,secTint:c});
+  if(inkOn(st.title)==='#111111') st.title='#111111'; if(inkOn(st.price)==='#111111') st.price=THEME.green;
+  if(st.tagStyle==='dash' && inkOn(st.tagFg)==='#111111') st.tagFg='#111111'; }
+// o pastel acompanha a sessão (trocou a cor da sessão ou levou o produto para outra); mexeu no fundo à mão, ele para de acompanhar
+function syncTints(){ let n=0; for(const pg of P.pages) for(const it of pg.items){ const st=it.style; if(it.type!=='product'||!st||!st.secTint) continue;
+  if(st.bg!==st.secTint || st.grad || st.bgImg || (st.bmode&&st.bmode!=='cor')){ delete st.secTint; continue; }
+  const sc=secOfItem(it,pg); const c=pastel(sc?sc.color:(pg.divider||BR_PAL[0])); if(c!==st.bg){ st.bg=st.bg2=st.secTint=c; n++; } } return n; }
 
 function blankPage(n){
   return { id:'p'+uid(), n, bg:'#ffffff', side: 'left', lines:true, divider:'#2e7d32',
@@ -883,7 +905,7 @@ function renderSpread(si, opts={}){
       const sto=Math.min(s.to,g.free-1); if(s.from>sto) continue; const y=(g.y+s.from*g.ch)*MM, h=(sto-s.from+1)*g.ch*MM; const w=7*MM;
       const left = pg.side==='left' ? ox-B : ox+PW*MM-w;
       const strip = el('div',{style:{position:'absolute',left:left+'px',top:y+'px',width:(w+B)+'px',height:h+'px',background:s.color,zIndex:5}});
-      const lab = el('div',{style:{position:'absolute',left:(pg.side==='left'?B:0)+w/2+'px',top:h/2+'px',width:h+'px',transform:'translate(-50%,-50%) rotate(-90deg)',textAlign:'center',color:'#fff',font:`800 ${Math.min(2.5, (h/MM-4)/((s.label.length+3)*0.72))*MM}px/1 var(--f-print)`,textTransform:'uppercase',letterSpacing:'.04em',whiteSpace:'nowrap'}});
+      const lab = el('div',{style:{position:'absolute',left:(pg.side==='left'?B:0)+w/2+'px',top:h/2+'px',width:h+'px',transform:'translate(-50%,-50%) rotate(-90deg)',textAlign:'center',color:inkOn(s.color),font:`800 ${Math.min(2.5, (h/MM-4)/((s.label.length+3)*0.72))*MM}px/1 var(--f-print)`,textTransform:'uppercase',letterSpacing:'.04em',whiteSpace:'nowrap'}});
       lab.textContent = s.label+'  ›'; strip.append(lab); root.append(strip);
     }
     // placeholders de bloco vazio (só edição)
@@ -1041,7 +1063,7 @@ function commit(immediate){
 }
 function undo(){ if(hist.i<=0) return; hist.i--; P=JSON.parse(hist.stack[hist.i]); computeSpreads(); ui.sel=null; renderAll(); toast('Desfeito'); }
 function redo(){ if(hist.i>=hist.stack.length-1) return; hist.i++; P=JSON.parse(hist.stack[hist.i]); computeSpreads(); ui.sel=null; renderAll(); }
-function changed(opts={}){ if(ui.mode!=='dd' && footerFit()){ opts.tray=true; opts.insp=true; } if(ui.mode==='dd'){ ddRenderStage(); ddRenderRail(); if(opts.insp) ddRenderInsp(); commit(opts.now); return; } renderWS(); renderThumbs(); renderSections(); if(opts.tray) renderTray(); if(opts.insp) renderInsp(); commit(opts.now); }
+function changed(opts={}){ if(ui.mode!=='dd' && footerFit()){ opts.tray=true; opts.insp=true; } if(ui.mode!=='dd') syncTints(); if(ui.mode==='dd'){ ddRenderStage(); ddRenderRail(); if(opts.insp) ddRenderInsp(); commit(opts.now); return; } renderWS(); renderThumbs(); renderSections(); if(opts.tray) renderTray(); if(opts.insp) renderInsp(); commit(opts.now); }
 
 /* =====================================================================
    INTERAÇÃO NA PRANCHETA
@@ -1214,7 +1236,8 @@ function F(label, input, extra){ return el('div',{class:'fld'}, el('label',{},la
 function txt(obj,key,opts={}){ const i=el(opts.area?'textarea':'input',{class:'inp',id:`f-${key}`,rows:opts.rows||3,placeholder:opts.ph||''}); i.value=obj[key]??''; i.addEventListener('input',()=>{ obj[key]= opts.num? num(i.value) : i.value; changed(); }); return i; }
 function numIn(obj,key,opts={}){ const i=el('input',{class:'inp',id:`f-${key}`,type:'number',step:opts.step||'any',min:opts.min??'',max:opts.max??''}); i.value=obj[key]??''; i.addEventListener('input',()=>{ const v=i.value===''?null:Number(i.value); obj[key]=v; if(opts.on) opts.on(v); changed(); }); return i; }
 function money(obj,key,ph){ const i=el('input',{class:'inp',id:`f-${key}`,inputmode:'decimal',placeholder:ph||'0,00'}); i.value=obj[key]!=null?fmt(obj[key]):''; i.addEventListener('change',()=>{ obj[key]=num(i.value); i.value=obj[key]!=null?fmt(obj[key]):''; changed(); }); return i; }
-function color(obj,key){ const w=el('div',{class:'colr'}); const c=el('input',{type:'color',id:`f-${key}`}); const t=el('input',{class:'inp'}); const set=v=>{c.value=/^#[0-9a-f]{6}$/i.test(v)?v:'#000000'; t.value=v||'';}; set(obj[key]); c.addEventListener('input',()=>{obj[key]=c.value; t.value=c.value; changed();}); t.addEventListener('change',()=>{obj[key]=t.value; set(t.value); changed();}); w.append(c,t); return w; }
+function brDatalist(){ if(document.getElementById('brpal')) return; const d=el('datalist',{id:'brpal'}); BR_PAL.forEach(c=>d.append(el('option',{value:c}))); BR_PAL.forEach(c=>d.append(el('option',{value:pastel(c)}))); ['#ffffff','#111111'].forEach(c=>d.append(el('option',{value:c}))); document.body.append(d); }
+function color(obj,key){ const w=el('div',{class:'colr'}); brDatalist(); const c=el('input',{type:'color',id:`f-${key}`,list:'brpal'}); const t=el('input',{class:'inp'}); const set=v=>{c.value=/^#[0-9a-f]{6}$/i.test(v)?v:'#000000'; t.value=v||'';}; set(obj[key]); c.addEventListener('input',()=>{obj[key]=c.value; t.value=c.value; changed();}); t.addEventListener('change',()=>{obj[key]=t.value; set(t.value); changed();}); w.append(c,t); return w; }
 function seg(obj,key,opts,onch){ const w=el('div',{class:'seg'}); opts.forEach(([v,l])=>{ const b=el('button',{class:obj[key]===v?'on':'',onclick:()=>{ obj[key]=v; [...w.children].forEach(x=>x.classList.remove('on')); b.classList.add('on'); changed(); onch&&onch(v); }},l); w.append(b); }); return w; }
 function chk(obj,key,label,onch){ const i=el('input',{type:'checkbox',id:`f-${key}`}); i.checked=!!obj[key]; i.addEventListener('change',()=>{ obj[key]=i.checked; changed(); onch&&onch(); }); return el('label',{class:'chk'},i,label); }
 function sel(obj,key,opts){ const s=el('select',{class:'inp',id:`f-${key}`}); opts.forEach(([v,l])=>s.append(el('option',{value:v},l))); s.value=String(obj[key]); s.addEventListener('change',()=>{ const v=s.value; obj[key]= isNaN(Number(v))||v===''?v:Number(v); changed(); }); return s; }
@@ -1341,10 +1364,17 @@ function inspProduct(box,it,pi){
     el('div',{class:'row2'}, F('"À vista"', color(st,'avBg')), F('Caixa "Total"', color(st,'totBg'))),
     fontSel(st,'font','Fonte do bloco'), fontSel(st,'priceFont','Fonte do preço'),
     st.bgImg? null : spec('Imagem de fundo do bloco', `JPG ou PNG em RGB, ${dims(blockMM(it,pi).w, blockMM(it,pi).h)}.`),
+    (()=>{ const pg=P.pages[pi], sc=pg&&secOfItem(it,pg), pc=pastel(sc?sc.color:((pg&&pg.divider)||BR_PAL[0]));
+      return el('div',{class:'acts',style:{paddingBottom:0}}, el('button',{class:'btn sm pri',title:'Fundo chapado no pastel da cor da sessão. Continua editável; se trocar a cor da sessão, o pastel acompanha.',onclick:()=>{ tintPastel(it,pg); changed({insp:true}); }},
+        el('span',{style:{display:'inline-block',width:'11px',height:'11px',borderRadius:'2px',background:pc,border:'1px solid rgba(0,0,0,.25)',marginRight:'6px',verticalAlign:'-1px'}}),'Destaque pastel da sessão'),
+        st.secTint?el('span',{class:'hint',style:{padding:0}},sc?`acompanha ${sc.label}`:'acompanha a lâmina'):null); })(),
     el('div',{class:'acts'}, el('button',{class:'btn sm',onclick:()=>{ applyPreset(it,'branco'); }},'Padrão branco'), el('button',{class:'btn sm',onclick:()=>applyPreset(it,'verde')},'Oferta verde'), el('button',{class:'btn sm',onclick:()=>applyPreset(it,'azul')},'Destaque azul')),
   );
   box.append(c1,c2,cF,posBox(it,pi),c3,c4, actions(it,pi));
 }
+function paletaBrasil(){ const ord=[]; P.pages.forEach(pg=>pg.sections.forEach(x=>{ const k=norm(x.label); if(!ord.includes(k)) ord.push(k); }));
+  let secs=0; P.pages.forEach(pg=>pg.sections.forEach(x=>{ x.color=BR_PAL[ord.indexOf(norm(x.label))%BR_PAL.length]; secs++; }));
+  return {secs, dest:syncTints()}; }
 function applyPreset(it,k){
   const pr={ branco:{bg:'#ffffff',bg2:'#ffffff',grad:false,title:'#111111',price:THEME.green,tagStyle:'faixa',tagFg:'#111111',totBg:THEME.navy},
     verde:{bg:'#16502a',bg2:'#1f6b31',grad:true,angle:120,title:'#ffffff',price:THEME.yellow,totBg:'#1d7a35',tagStyle:'faixa',tagFg:'#111111'},
@@ -1458,14 +1488,15 @@ function inspPage(box){
       H('Marcadores de sessão'));
     s.append(el('div',{class:'list-it',style:{color:'var(--ui-mute)',fontSize:'11px'}},el('span'),el('span',{},'Sessão'),el('span',{},'Linha'),el('span',{},'até'),el('span')));
     pg.sections.forEach((sc,i)=>{
-      const c=el('input',{type:'color',value:sc.color}); c.addEventListener('input',()=>{sc.color=c.value; changed();});
+      brDatalist(); const c=el('input',{type:'color',value:sc.color,list:'brpal'}); c.addEventListener('input',()=>{sc.color=c.value; changed();});
       const lab=el('input',{class:'inp',value:sc.label}); lab.addEventListener('input',()=>{sc.label=lab.value; changed();});
       const a=el('input',{class:'inp',type:'number',min:1,max:P.grid.rows,value:sc.from+1}); a.addEventListener('change',()=>{sc.from=Math.max(0,Math.min(P.grid.rows-1,a.value-1)); if(sc.to<sc.from) sc.to=sc.from; changed();});
       const b=el('input',{class:'inp',type:'number',min:1,max:P.grid.rows,value:sc.to+1}); b.addEventListener('change',()=>{sc.to=Math.max(sc.from,Math.min(P.grid.rows-1,b.value-1)); changed();});
       s.append(el('div',{class:'list-it'},c,lab,a,b,el('button',{class:'x',onclick:()=>{pg.sections.splice(i,1); changed({insp:true});}},'×')));
     });
-    s.append(el('div',{class:'acts'}, el('button',{class:'btn sm',onclick:()=>{ const last=pg.sections.at(-1); const f=last?Math.min(P.grid.rows-1,last.to+1):0; pg.sections.push({label:'Nova sessão',color:'#2e7d32',from:f,to:Math.min(P.grid.rows-1,f+1)}); changed({insp:true}); }},'+ Sessão'),
-      el('span',{class:'hint',style:{padding:0}},'Ex.: Norton azul, Gedore azul claro')));
+    s.append(el('div',{class:'acts'}, el('button',{class:'btn sm',onclick:()=>{ const last=pg.sections.at(-1); const f=last?Math.min(P.grid.rows-1,last.to+1):0; const usadas=new Set(pg.sections.map(x=>String(x.color).toLowerCase())); pg.sections.push({label:'Nova sessão',color:BR_PAL.find(c=>!usadas.has(c))||BR_PAL[0],from:f,to:Math.min(P.grid.rows-1,f+1)}); changed({insp:true}); }},'+ Sessão'),
+      el('button',{class:'btn sm',title:'Recolore os marcadores de todas as lâminas com a paleta Brasil (verde, azul e amarelo). A mesma sessão fica com a mesma cor no tabloide inteiro. Ctrl+Z desfaz.',onclick:()=>{ const r=paletaBrasil(); changed({insp:true,now:true}); toast(`Paleta Brasil em <b>${r.secs}</b> sessão(ões)${r.dest?` · <b>${r.dest}</b> destaque(s) no pastel`:''}. Ctrl+Z desfaz.`); }},'Paleta Brasil'),
+      el('span',{class:'hint',style:{padding:0}},'Destaque usa o pastel da sessão')));
     s.append(H('Rodapé'), chk(pg.footer,'on','Mostrar rodapé nesta lâmina',()=>renderInsp()));
     if(pg.footer.on){
       const f=pg.footer; f.mode=f.mode||'texto';
@@ -1887,8 +1918,7 @@ function parseRows(rows){
   return items;
 }
 function placeItems(items, startPage){
-  let placed=0, tray=0; const secColors=['#2e7d32','#1b4b9b','#3b8ad6','#e99a12','#4a2a8c','#c62828'];
-  const known={norton:'#1b4b9b',gedore:'#3b8ad6','ferramentas eletricas':'#e99a12',epi:'#2e7d32',automotivo:'#4a2a8c'};
+  let placed=0, tray=0;
   let pi=startPage; let lastSec=null; let secStart=null;
   const freshRow = pg => { const m=occupied(pg); let r=P.grid.rows; while(r>0 && m[r-1].every(x=>!x||x===RESERVED)) r--; return r; };
   for(const it of items){
@@ -1901,7 +1931,7 @@ function placeItems(items, startPage){
       const f=firstFree(P.pages[k], Math.min(it.cs,P.grid.cols), Math.min(it.rs,P.grid.rows), minRow);
       if(f){ it.c=f.c; it.r=f.r; P.pages[k].items.push(it); done=true; placed++; if(want==null) pi=k;
         if(it._section){ const pg=P.pages[k]; let s=pg.sections.find(s=>norm(s.label)===norm(it._section)); const n=norm(it._section);
-          if(!s){ s={label:it._section,color:known[n]||secColors[pg.sections.length%secColors.length],from:it.r,to:it.r+it.rs-1}; pg.sections.push(s);} else { s.from=Math.min(s.from,it.r); s.to=Math.max(s.to,it.r+it.rs-1); } }
+          if(!s){ s={label:it._section,color:secColor(it._section),from:it.r,to:it.r+it.rs-1}; pg.sections.push(s);} else { s.from=Math.min(s.from,it.r); s.to=Math.max(s.to,it.r+it.rs-1); } }
         break; }
     }
     if(!done){ P.tray.push(it); tray++; }
@@ -1934,9 +1964,14 @@ $('#b-import').onclick=()=>openImport();
 function openCompras(aoa, fname){
   const dest=el('select',{class:'inp',id:'f-dest',style:{width:'auto'}}, el('option',{value:'2x1'},'DESTAQUE = 2 blocos (2×1)'), el('option',{value:'2x2'},'DESTAQUE = 4 blocos (2×2)'), el('option',{value:'1x2'},'DESTAQUE = 2 blocos em pé (1×2)'));
   const dup=el('select',{class:'inp',id:'f-dup',style:{width:'auto'}}, el('option',{value:'2x1'},'2 LINHAS = 2 blocos lado a lado (2×1)'), el('option',{value:'1x2'},'2 LINHAS = 2 blocos em pé (1×2)'));
-  const freshC=el('input',{type:'checkbox',id:'f-fresh',checked:true});
-  const out=el('div',{});
-  const draw=()=>{ const res=parseCompras(aoa,{dest:dest.value,dup:dup.value}); out.innerHTML='';
+  const temLayout=allProducts().length>0;
+  const modo=el('select',{class:'inp',id:'f-modo',style:{width:'auto'}}, el('option',{value:'update'},'Atualizar o layout atual (mantém o que já diagramei)'), el('option',{value:'fresh'},'Começar do zero (substitui as páginas atuais)'), el('option',{value:'add'},'Acrescentar nos espaços livres'));
+  modo.value=temLayout?'update':'fresh'; const freshC={get checked(){ return modo.value==='fresh'; }};
+  const out=el('div',{}); const prevUpd=el('div',{});
+  const drawUpd=()=>{ prevUpd.innerHTML=''; if(modo.value!=='update') return; const snap=JSON.stringify(P), a0=Object.keys(ASSETS).length; let r;
+    try{ r=updateCompras(parseCompras(aoa,{dest:dest.value,dup:dup.value})); } finally { P=JSON.parse(snap); computeSpreads(); for(const k of Object.keys(ASSETS).slice(a0)) delete ASSETS[k]; }
+    prevUpd.append(el('p',{class:'fine',style:{margin:'8px 0 4px',color:'#c8f7c5'}}, `Sobre o layout atual: ${r.upd} produto(s) com dados novos, ${r.same} iguais, ${r.added} novo(s) entrando em espaço livre${r.tray?`, ${r.tray} novo(s) para a bandeja`:''}${r.gone?`, ${r.gone} saem da planilha e vão para a bandeja`:''}. Posição, tamanho, foto e estilo ficam como estão.`), ...updateReport(Object.assign({},r,{issues:[]}))); };
+  const draw=()=>{ const res=parseCompras(aoa,{dest:dest.value,dup:dup.value}); out.innerHTML=''; drawUpd();
     const all=res.folhas.flatMap(f=>f.seq.filter(e=>e.type==='item').map(e=>e.it));
     const tb=el('table',{class:'t'}, el('thead',{},el('tr',{}, ...['Folha','Produtos','2 espaços','Destaques','Com variação','Parcelado / à vista / sem preço','Banners','Seções'].map(h=>el('th',{},h)))));
     const body=el('tbody');
@@ -1954,13 +1989,18 @@ function openCompras(aoa, fname){
       vlist.length? el('div',{class:'issues',style:{color:'var(--ui-fg)'}}, el('b',{},'Como li as variações'), el('ul',{style:{margin:'4px 0 0',paddingLeft:'18px'}}, ...vlist.map(v=>el('li',{style:{color:'#9fd0ff'}},v)))) : null,
       res.issues.length? el('div',{class:'issues'}, el('b',{style:{color:'var(--ui-fg)'}},`Para conferir na planilha (${res.issues.length})`), el('ul',{style:{margin:'4px 0 0',paddingLeft:'18px'}}, ...res.issues.map(t=>el('li',{},t)))) : '');
   };
-  dest.onchange=draw; dup.onchange=draw; draw();
+  dest.onchange=draw; dup.onchange=draw; modo.onchange=draw; draw();
   const m=modal('Planilha do compras', el('div',{},
     el('p',{class:'fine',style:{marginTop:0}},'Reconheci o formato do compras: cada FOLHA vira uma página (a 1 é a capa, a última é o verso), as linhas de FILEIRAS viram banners reservados na posição em que aparecem, e a SEÇÃO vira pasta e marcador lateral. Produto em 2 linhas mescladas (ou repetido em 2 linhas seguidas) ocupa 2 espaços. COMPRADOR é ignorado.'),
-    el('div',{class:'acts',style:{padding:'0 0 10px',alignItems:'center',flexWrap:'wrap'}}, dup, dest, el('label',{class:'chk',style:{padding:0}},freshC,'Começar do zero (substitui as páginas atuais)')),
-    out,
-    el('div',{class:'acts',style:{padding:'14px 0 0'}}, el('button',{class:'btn pri',onclick:()=>{ const res=parseCompras(aoa,{dest:dest.value,dup:dup.value}); const r=placeCompras(res,{fresh:freshC.checked}); m.close(); ui.spread=0; ui.sel=null; renderAll(); renderThumbs(true); commit(true);
-      toast(`<b>${r.placed}</b> produtos em <b>${r.pages}</b> páginas · <b>${r.banners}</b> banners reservados${r.tray?` · <b>${r.tray}</b> na bandeja`:''}`, 7000); }},'Diagramar o tabloide'))));
+    el('div',{class:'acts',style:{padding:'0 0 10px',alignItems:'center',flexWrap:'wrap'}}, modo, dup, dest),
+    prevUpd, out,
+    el('div',{class:'acts',style:{padding:'14px 0 0'}}, el('button',{class:'btn pri',onclick:()=>{ const res=parseCompras(aoa,{dest:dest.value,dup:dup.value});
+      if(modo.value==='update'){ const r=updateCompras(res); m.close(); ui.sel=null; renderAll(); renderThumbs(true); commit(true);
+        toast(`Layout atualizado: <b>${r.upd}</b> produto(s) com dados novos${r.added?` · <b>${r.added}</b> novo(s)`:''}${r.gone+r.tray?` · <b>${r.gone+r.tray}</b> na bandeja`:''}${r.logos?` · <b>${r.logos}</b> logo(s) da biblioteca`:''}. Ctrl+Z desfaz.`, 9000);
+        const rep=updateReport(r); if(rep.length) modal('Planilha atualizada', el('div',{}, el('p',{class:'fine',style:{marginTop:0}},'Confira o que mudou. Os produtos que foram para a bandeja continuam lá, é só arrastar de volta.'), ...rep));
+        return; }
+      const r=placeCompras(res,{fresh:freshC.checked}); m.close(); ui.spread=0; ui.sel=null; renderAll(); renderThumbs(true); commit(true);
+      toast(`<b>${r.placed}</b> produtos em <b>${r.pages}</b> páginas · <b>${r.banners}</b> banners reservados${r.tray?` · <b>${r.tray}</b> na bandeja`:''}${r.logos?` · <b>${r.logos}</b> logo(s) da biblioteca`:''}`, 7000); }},'Diagramar o tabloide'))));
 }
 function openImport(){
   let parsed=null;
@@ -2078,12 +2118,10 @@ function parseCompras(aoa, opts={}){
 }
 function placeCompras(res, opts={}){
   const maxF=Math.max(2,...res.folhas.map(f=>f.n));
-  if(opts.fresh){ const keep={brands:P.brands,fonts:P.fonts,name:P.name,grid:P.grid,font:P.font,inst:P.inst}; P=Object.assign({pages:[],layers:[],tray:[],lib:P.lib||[]},keep); for(let i=0;i<maxF;i++) P.pages.push(blankPage(i+1)); P.pages[0].footer.on=false; }
+  if(opts.fresh){ const keep={brands:P.brands,fonts:P.fonts,name:P.name,grid:P.grid,font:P.font,inst:P.inst,size:P.size,pairing:P.pairing}; P=Object.assign({pages:[],layers:[],tray:[],lib:P.lib||[]},keep); for(let i=0;i<maxF;i++) P.pages.push(blankPage(i+1)); P.pages[0].footer.on=false; }
   else while(P.pages.length<maxF) P.pages.push(blankPage(P.pages.length+1));
   computeSpreads();
   const issues=[...res.issues]; let placed=0, banners=0, tray=0; const G=P.grid;
-  const palette=['#2e7d32','#1b4b9b','#3b8ad6','#e99a12','#4a2a8c','#c62828','#00838f','#6d4c41'];
-  const known={norton:'#1b4b9b',gedore:'#3b8ad6','ferramentas eletricas':'#e99a12',epi:'#2e7d32',vonixx:'#4a2a8c',makita:'#00838f',bosch:'#c62828',dewalt:'#e9a400',solda:'#16502a'};
   for(const f of res.folhas){
     const pg=P.pages[f.n-1];
     const fresh=()=>{ const m=occupied(pg); let r=G.rows; while(r>0 && m[r-1].every(x=>!x||x===RESERVED)) r--; return r; };
@@ -2098,18 +2136,79 @@ function placeCompras(res, opts={}){
       lastSec=sec;
       let spot=firstFree(pg,Math.min(it.cs,G.cols),Math.min(it.rs,G.rows),secStart);
       if(!spot && (it.cs>1||it.rs>1)){ spot=firstFree(pg,1,1,secStart); if(spot){ issues.push(`Folha ${f.n}: "${it.desc}" entrou com 1 bloco porque não havia espaço para ${it.cs}×${it.rs}`); it.cs=1; it.rs=1; } }
-      ['_dest','_duplo','_var','_fixed','_span','_row'].forEach(k=>delete it[k]);
+      const dest=!!(it._dest||it._duplo); ['_dest','_duplo','_var','_fixed','_span','_row'].forEach(k=>delete it[k]); it.imp=impOf(it);
       if(!spot){ P.tray.push(it); tray++; issues.push(`Folha ${f.n}: "${it.desc}" não coube e foi para a bandeja`); continue; }
       it.c=spot.c; it.r=spot.r; pg.items.push(it); placed++;
       const top=sec.split(/\s+-\s+/)[0], lab=(sec.split(/\s+-\s+/).slice(1).join(' - ')||top);
       if(sec && !/^(capa|final)$/i.test(top)){
         let s=pg.sections.find(s=>norm(s.label)===norm(lab));
-        if(!s){ s={label:lab,color:known[norm(lab)]||known[norm(top)]||palette[pg.sections.length%palette.length],from:it.r,to:it.r+it.rs-1}; pg.sections.push(s); }
+        if(!s){ s={label:lab,color:secColor(lab),from:it.r,to:it.r+it.rs-1}; pg.sections.push(s); }
         else { s.from=Math.min(s.from,it.r); s.to=Math.max(s.to,it.r+it.rs-1); }
       }
+      if(dest) tintPastel(it,pg);
     }
   }
-  return {placed,banners,tray,issues,pages:maxF};
+  const logos=marcasAplicar();
+  return {placed,banners,tray,issues,pages:maxF,logos};
+}
+/* PLANILHA NOVA SOBRE O LAYOUT ATUAL
+   O compras mudou a planilha: cada produto é reconhecido pelo código (ITEM) e só os dados mudam (preços, parcelas,
+   tags, descrição). Posição, tamanho, foto, logo e estilo ficam como estão. Texto que você ajustou à mão e que a
+   planilha não mudou continua o seu. Produto novo entra num espaço livre da folha dele; o que saiu da planilha vai
+   para a bandeja (nada é apagado). */
+function impOf(it){ return {desc:it.desc||'',tags:it.tags||'',brand:it.brand||'',code:it.code||'',vars:(it.variants||[]).map(v=>({code:v.code||'',label:v.label||''}))}; }
+function codesOf(it){ return [it.code,...(it.variants||[]).map(v=>v.code)].flatMap(c=>String(c??'').split(/\s*\/\s*/)).map(c=>c.replace(/\.0$/,'').trim()).filter(Boolean); }
+const sameTxt=(a,b)=>norm(String(a??'')).replace(/\s+/g,'')===norm(String(b??'')).replace(/\s+/g,'');
+function mergeData(cur,nw){
+  const antes=JSON.stringify([cur.desc,cur.tags,cur.brand,cur.code,cur.mode,cur.de,cur.x,cur.parc,cur.total,cur.avista,cur.variants,cur.section]);
+  const imp=cur.imp; const texto=(k,a,v,old)=>{ if(sameTxt(a,v)) return a; if(imp && old!=null && !sameTxt(a,old) && sameTxt(old,v)) return a; return v; };
+  for(const k of ['desc','tags','brand','code']) cur[k]=texto(k,cur[k],nw[k],imp&&imp[k]);
+  for(const k of ['mode','de','x','parc','total','avista']) cur[k]=nw[k]??null;
+  if(nw.variants.length){ const velhos=cur.variants||[], usados=new Set();
+    cur.variants=nw.variants.map((v,i)=>{ const o=velhos.find((x,j)=>!usados.has(j)&&x.code&&x.code===v.code&&usados.add(j)) || (velhos[i]&&!usados.has(i)&&!velhos[i].code&&usados.add(i)&&velhos[i]);
+      if(!o) return v; const oi=imp&&imp.vars&&imp.vars.find(x=>x.code===v.code); const m=Object.assign({},o,v,{label:texto('label',o.label,v.label,oi&&oi.label)}); ['x','parc','total','avista','de'].forEach(k=>{ if(!(k in v)) delete m[k]; }); return m; });
+    if(!velhos.length){ cur.style.price=THEME.navy; cur.style.line=cur.style.line||'#2b63c6'; }
+  } else cur.variants=[];
+  if(nw.section) cur.section=nw.section;
+  cur.imp=impOf(nw);
+  return antes!==JSON.stringify([cur.desc,cur.tags,cur.brand,cur.code,cur.mode,cur.de,cur.x,cur.parc,cur.total,cur.avista,cur.variants,cur.section]);
+}
+function updateCompras(res){
+  const maxF=Math.max(P.pages.length,...res.folhas.map(f=>f.n)); while(P.pages.length<maxF) P.pages.push(blankPage(P.pages.length+1));
+  computeSpreads();
+  const old=[]; P.pages.forEach((pg,pi)=>pg.items.forEach(it=>{ if(it.type==='product') old.push({it,pi}); })); P.tray.forEach(it=>{ if(it.type==='product') old.push({it,pi:-1}); });
+  const byCode=new Map(), byDesc=new Map(); const push=(m,k,o)=>{ if(!m.has(k)) m.set(k,[]); m.get(k).push(o); };
+  old.forEach(o=>{ codesOf(o.it).forEach(c=>push(byCode,c,o)); push(byDesc,bkey(o.it.desc)+'|'+bkey(o.it.brand),o); });
+  const used=new Set(); const pick=(l,pi)=>{ if(!l) return null; const f=l.filter(o=>!used.has(o.it)); return f.find(o=>o.pi===pi)||f[0]||null; };
+  const r={upd:0,same:0,added:0,tray:0,gone:0,moved:[],novos:[],sairam:[],issues:[...res.issues]};
+  const novos=[];
+  for(const f of res.folhas){ const pi=f.n-1;
+    for(const e of f.seq){ if(e.type!=='item') continue; const nw=e.it; const cs=codesOf(nw);
+      let o=null; for(const c of cs){ o=pick(byCode.get(c),pi); if(o) break; }
+      if(!o && !cs.length) o=pick(byDesc.get(bkey(nw.desc)+'|'+bkey(nw.brand)),pi);
+      if(!o){ novos.push({f,nw}); continue; }
+      used.add(o.it); if(mergeData(o.it,nw)) r.upd++; else r.same++;
+      if(o.pi>=0 && o.pi!==pi) r.moved.push(`${cs[0]||''} ${nw.desc} · planilha: folha ${f.n} · ficou na ${pgName(o.pi,1)}`);
+    } }
+  // o que saiu da planilha vai para a bandeja
+  old.forEach(o=>{ if(o.pi<0 || used.has(o.it) || !(codesOf(o.it).length || o.it.imp)) return;
+    const pg=P.pages[o.pi]; pg.items=pg.items.filter(x=>x!==o.it); P.tray.push(o.it); r.gone++; r.sairam.push(`${codesOf(o.it)[0]||''} ${o.it.desc} (${pgName(o.pi,1)})`); });
+  // produtos novos: espaço livre na folha deles, senão bandeja
+  for(const {f,nw} of novos){ const pg=P.pages[f.n-1]; const dest=!!(nw._dest||nw._duplo);
+    ['_dest','_duplo','_var','_fixed','_span','_row'].forEach(k=>delete nw[k]); nw.imp=impOf(nw);
+    let spot=firstFree(pg,Math.min(nw.cs,P.grid.cols),Math.min(nw.rs,P.grid.rows)); if(!spot && (nw.cs>1||nw.rs>1)){ spot=firstFree(pg,1,1); if(spot){ nw.cs=1; nw.rs=1; } }
+    if(!spot){ P.tray.push(nw); r.tray++; r.novos.push(`${nw.code||''} ${nw.desc} · folha ${f.n} · sem espaço, foi para a bandeja`); continue; }
+    nw.c=spot.c; nw.r=spot.r; pg.items.push(nw); r.added++; r.novos.push(`${nw.code||''} ${nw.desc} · ${pgName(f.n-1,1)}`);
+    const sec=nw.section||''; const top=sec.split(/\s+-\s+/)[0], lab=(sec.split(/\s+-\s+/).slice(1).join(' - ')||top);
+    if(sec && !/^(capa|final)$/i.test(top) && !pg.sections.some(s=>norm(s.label)===norm(lab)) && !secOfItem(nw,pg)) pg.sections.push({label:lab,color:secColor(lab),from:nw.r,to:nw.r+nw.rs-1});
+    if(dest) tintPastel(nw,pg);
+  }
+  r.logos=marcasAplicar();
+  return r;
+}
+function updateReport(r){
+  const lst=(t,a,c)=>a.length? el('div',{class:'issues',style:{color:'var(--ui-fg)'}}, el('b',{},`${t} (${a.length})`), el('ul',{style:{margin:'4px 0 0',paddingLeft:'18px'}}, ...a.map(x=>el('li',{style:{color:c||''}},x)))) : null;
+  return [lst('Produtos novos',r.novos,'#9fd0ff'), lst('Saíram da planilha e foram para a bandeja',r.sairam,'#ffd27f'), lst('Mudaram de folha na planilha (ficaram onde estão no layout)',r.moved,'#ffd27f'), lst('Para conferir na planilha',r.issues)].filter(Boolean);
 }
 
 async function needLib(globalName, url){ if(window[globalName]) return window[globalName]; await new Promise((ok,er)=>{ const s=document.createElement('script'); s.src=url; s.onload=ok; s.onerror=er; document.head.append(s); }); return window[globalName]; }
@@ -2153,7 +2252,7 @@ $('#b-save').onclick=()=>{
   catch(e){ toast('O navegador não deixou salvar aqui (imagens muito pesadas ou janela anônima). Use Exportar › Projeto .json.'); }
 };
 function openSaved(){ try{ const raw=localStorage.getItem('soldamaq-tabloide'); if(!raw) return false; loadJSON(raw); return true; }catch(e){ return false; } }
-function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); }
+function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); try{ marcasDoProjeto(); }catch(e){} }
 
 /* =====================================================================
    EXPORTAÇÃO
@@ -2552,18 +2651,33 @@ $('#b-addbanner').onclick=()=>{
     el('div',{class:'acts',style:{padding:'10px 0 0'}}, pick, el('button',{class:'btn pri',onclick:()=>{ const c=Math.max(1,Math.min(P.grid.cols,+cs.value||1)), r=Math.max(1,Math.min(P.grid.rows,+rs.value||1)); let spot=null; for(const pi of SPREADS[ui.spread]){ const f=firstFree(P.pages[pi],c,r); if(f){ spot={pi,...f}; break; } } if(!spot){ toast(`Não há ${c}×${r} blocos livres nesta prancheta. Libere espaço ou diminua o banner.`); return; } m.close(); addAt(spot.pi, shape({banner:true, bgImg:art, pending:!art, pendLabel:'Banner', bg:art?'#ffffff':'#eef1ee', fit:'cover'}), spot.c, spot.r, c, r); }},'Criar banner'))));
 };
 $('#b-brands').onclick=()=>openBrands();
+/* BIBLIOTECA DE MARCAS · todo logo de marca que você sobe fica guardado (neste navegador e, logado, no FLUXO para
+   o time todo) e entra sozinho em qualquer tabloide quando a marca aparece na planilha. */
+const MARCAS={}; let marcasDbP=null, marcasT=null;
+function marcasIdb(){ if(!marcasDbP) marcasDbP=new Promise((ok,er)=>{ try{ const r=indexedDB.open('soldamaq',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>ok(r.result); r.onerror=()=>er(r.error); }catch(e){ er(e); } }); return marcasDbP; }
+async function marcasLer(){ try{ const d=await marcasIdb(); const v=await new Promise((ok,er)=>{ const q=d.transaction('kv').objectStore('kv').get('marcas'); q.onsuccess=()=>ok(q.result); q.onerror=()=>er(q.error); }); if(v&&typeof v==='object') for(const k in v) if(!MARCAS[k]) MARCAS[k]=v[k]; }catch(e){} }
+function marcasGravar(){ clearTimeout(marcasT); marcasT=setTimeout(async()=>{ try{ const d=await marcasIdb(); d.transaction('kv','readwrite').objectStore('kv').put(Object.assign({},MARCAS),'marcas'); }catch(e){} },800); }
+function marcaGuardar(k,u){ if(!k||!u||MARCAS[k]===u) return false; MARCAS[k]=u; marcasGravar(); try{ window.FLUXO_MARCAS && window.FLUXO_MARCAS.subir(k,u); }catch(e){} return true; }
+function marcasDoProjeto(){ for(const k in (P.brands||{})){ const u=asset(P.brands[k]); if(u) marcaGuardar(k,u); } }
+// logos que chegaram do FLUXO (salvos por outra pessoa ou outro computador)
+window.marcasRecebidas=function(map){ for(const k in map) MARCAS[k]=map[k]; marcasGravar(); };
+function marcaNaBiblioteca(k){ if(MARCAS[k]) return k; return Object.keys(MARCAS).find(b=>b.length>=3&&(k.startsWith(b)||b.startsWith(k)))||null; }
+// marca do tabloide sem logo + logo na biblioteca = entra sozinho (não troca logo que o projeto já tem)
+function marcasAplicar(){ let n=0; P.brands=P.brands||{}; for(const [k] of brandsInUse()){ if(logoOf({brand:k})) continue; const hit=marcaNaBiblioteca(k); if(!hit) continue; P.brands[k]=addAsset(MARCAS[hit]); n++; } return n; }
+marcasLer();
 function brandsInUse(){ const m=new Map(); allProducts().concat(P.tray.map(it=>({it}))).forEach(({it})=>{ if(!it.brand) return; const k=bkey(it.brand); if(!m.has(k)) m.set(k,{name:it.brand.trim(),n:0}); m.get(k).n++; }); return [...m.entries()].sort((a,b)=>b[1].n-a[1].n); }
 async function uploadBrands(files){ let n=0; const used=brandsInUse().map(([k])=>k); const miss=[];
   for(const f of files){ const k=bkey(f.name.replace(/\.[^.]+$/,'')); if(!k) continue; const id=await logoFile(f); P.brands[k]=id; n++; if(!used.some(u=>u===k||u.startsWith(k)||k.startsWith(u))) miss.push(f.name); }
-  changed({insp:true,now:true}); toast(`<b>${n}</b> logo(s) carregado(s)${miss.length?` · sem produto com essa marca: ${esc(miss.slice(0,3).join(', '))}${miss.length>3?'…':''}`:''}`); }
+  marcasDoProjeto(); changed({insp:true,now:true}); toast(`<b>${n}</b> logo(s) carregado(s)${miss.length?` · sem produto com essa marca: ${esc(miss.slice(0,3).join(', '))}${miss.length>3?'…':''}`:''}`); }
 function openBrands(){
   const grid=el('div',{class:'brand-grid'});
-  const draw=()=>{ grid.innerHTML=''; brandsInUse().forEach(([k,b])=>{ const lg=P.brands[k]?asset(P.brands[k]):logoOf({brand:b.name}); grid.append(el('div',{class:'brand-c'}, el('div',{class:'lg',style:{backgroundImage:lg?`url(${lg})`:'none'}}, lg?'':'sem logo'), el('b',{title:b.name},b.name), el('small',{},`${b.n} produto(s)`), el('div',{style:{display:'flex',gap:'4px',flexWrap:'wrap'}}, el('button',{class:'btn sm',onclick:()=>pickOne(async f=>{ P.brands[k]=await logoFile(f); changed({now:true}); draw(); })}, lg?'Trocar':'Anexar logo'), P.brands[k]?el('button',{class:'btn sm ghost',title:'Tira o fundo, deixa preto 100% e recorta',onclick:async()=>{ P.brands[k]=await logoPretoDe(P.brands[k]); changed({now:true}); draw(); }},'Preto 100%'):null))); }); };
+  const daBib=marcasAplicar(); if(daBib){ changed({now:true}); toast(`<b>${daBib}</b> logo(s) vieram da biblioteca de marcas.`); }
+  const draw=()=>{ marcasDoProjeto(); grid.innerHTML=''; brandsInUse().forEach(([k,b])=>{ const lg=P.brands[k]?asset(P.brands[k]):logoOf({brand:b.name}); grid.append(el('div',{class:'brand-c'}, el('div',{class:'lg',style:{backgroundImage:lg?`url(${lg})`:'none'}}, lg?'':'sem logo'), el('b',{title:b.name},b.name), el('small',{},`${b.n} produto(s)`), el('div',{style:{display:'flex',gap:'4px',flexWrap:'wrap'}}, el('button',{class:'btn sm',onclick:()=>pickOne(async f=>{ P.brands[k]=await logoFile(f); changed({now:true}); draw(); })}, lg?'Trocar':'Anexar logo'), P.brands[k]?el('button',{class:'btn sm ghost',title:'Tira o fundo, deixa preto 100% e recorta',onclick:async()=>{ P.brands[k]=await logoPretoDe(P.brands[k]); changed({now:true}); draw(); }},'Preto 100%'):null))); }); };
   draw();
   const pretoC=el('input',{type:'checkbox',checked:logoPretoPref(),onchange:e=>logoPretoPref(e.target.checked)});
   const todos=async()=>{ const ks=Object.keys(P.brands).filter(k=>asset(P.brands[k])); const t=toast('Deixando os logos em preto 100%…',0); for(const k of ks) P.brands[k]=await logoPretoDe(P.brands[k]); t.remove(); changed({now:true}); draw(); toast(`<b>${ks.length}</b> logo(s) em preto 100%, sem fundo e recortados. Ctrl+Z desfaz.`); };
   modal('Logos das marcas', el('div',{},
-    el('p',{class:'fine',style:{marginTop:0}},'Suba vários logos de uma vez: o nome do arquivo é o nome da marca, igual está na planilha (DEWALT.png, GEDORE red.png, VONIXX.svg). Todo produto daquela marca passa a usar o logo. Em "Logos por código", o nome do arquivo é o código do produto (34543.png) e o logo vale só para ele.'),
+    el('p',{class:'fine',style:{marginTop:0}},'Suba vários logos de uma vez: o nome do arquivo é o nome da marca, igual está na planilha (DEWALT.png, GEDORE red.png, VONIXX.svg). Todo produto daquela marca passa a usar o logo, e ele fica guardado na biblioteca de marcas: nos próximos tabloides entra sozinho quando a marca aparecer na planilha. Em "Logos por código", o nome do arquivo é o código do produto (34543.png) e o logo vale só para ele.'),
     spec('Formato recomendado','PNG com fundo transparente ou SVG, 600 px de largura, sem margem sobrando em volta.'),
     el('label',{class:'chk',style:{padding:'2px 0 8px'}},pretoC,'Remover fundo e deixar preto 100% (recortado) ao subir logos'),
     el('div',{class:'acts',style:{padding:'4px 0 12px'}}, el('button',{class:'btn pri',onclick:()=>{ const f=$('#f-brands'); f.value=''; f.onchange=async()=>{ await uploadBrands([...f.files]); draw(); }; f.click(); }},'Subir logos em lote…'), el('button',{class:'btn',title:'O nome do arquivo é o código do produto: 34543.png. O logo vale só para esse produto.',onclick:()=>{ const f=$('#f-brands'); f.value=''; f.onchange=async()=>{ await runLogoCodes([...f.files]); draw(); }; f.click(); }},'Logos por código…'), Object.keys(P.brands).length?el('button',{class:'btn',onclick:todos},'Deixar todos em preto 100%'):null),
