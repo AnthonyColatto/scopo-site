@@ -49,7 +49,7 @@
   function projetos() {
     return client.storage.from(BUCKET).list(PASTA, { limit: 200 }).then(function (r) {
       if (r.error) throw r.error;
-      var pastas = (r.data || []).filter(function (f) { return !f.id; }); // pastas não têm id
+      var pastas = (r.data || []).filter(function (f) { return !f.id && f.name !== "_marcas"; }); // pastas não têm id; _marcas é a biblioteca de logos
       return Promise.all(pastas.map(function (p) { return versoes(p.name).then(function (fs) { return fs.length ? { id: p.name, f: fs[0] } : null; }); }));
     }).then(function (itens) { return itens.filter(Boolean).sort(function (a, c) { return a.f.name < c.f.name ? 1 : -1; }); });
   }
@@ -217,6 +217,47 @@
   if (typeof window.commit === "function") { var orig = window.commit; window.commit = function () { var r = orig.apply(this, arguments); autoSalvar(); return r; }; }
   window.addEventListener("pagehide", function () { if (autoT) { clearTimeout(autoT); try { var j = projectJSON(); localStorage.setItem(LOCAL, j); } catch (e) {} } });
 
+  // BIBLIOTECA DE MARCAS no FLUXO: anexos/soldamaq/_marcas/<marca>__<hash>.<ext>, um arquivo por marca.
+  // Logo de marca que alguém sobe em qualquer tabloide vai para lá; ao entrar, os logos novos descem para este navegador.
+  var MPASTA = PASTA + "/_marcas", MIDX = "soldamaq-marcas-arq", remotas = {}, mOk = null;
+  var mPronto = new Promise(function (r) { mOk = r; }), mFila = Promise.resolve();
+  function lerIdx() { try { return JSON.parse(localStorage.getItem(MIDX) || "{}") || {}; } catch (e) { return {}; } }
+  function gravarIdx(x) { try { localStorage.setItem(MIDX, JSON.stringify(x)); } catch (e) {} }
+  function subirMarca(k, u) {
+    mFila = mFila.then(function () { return mPronto; }).then(function () {
+      return paraBlob(u).then(function (blob) { return hashDe(blob).then(function (hx) {
+        var nome = k + "__" + hx + "." + (EXT[blob.type] || "png"), velho = remotas[k];
+        if (velho === nome) return;
+        return comTempo(client.storage.from(BUCKET).upload(MPASTA + "/" + nome, blob, { contentType: blob.type || "image/png", upsert: true }), 60000, "logo demorou").then(function (r) {
+          if (r.error) throw r.error;
+          remotas[k] = nome; var ix = lerIdx(); ix[k] = nome; gravarIdx(ix);
+          if (velho) return client.storage.from(BUCKET).remove([MPASTA + "/" + velho]);
+        });
+      }); });
+    }).catch(function (e) { console.warn("biblioteca de marcas", k, e); });
+    return mFila;
+  }
+  window.FLUXO_MARCAS = { subir: subirMarca };
+  function iniciarMarcas() {
+    if (!client) return;
+    return client.storage.from(BUCKET).list(MPASTA, { limit: 1000 }).then(function (r) {
+      if (r.error) throw r.error;
+      var data = {}; (r.data || []).filter(function (f) { return f.id; }).sort(function (a, c) { return String(a.created_at) < String(c.created_at) ? -1 : 1; })
+        .forEach(function (f) { data[f.name.split("__")[0]] = f.name; });   // o mais novo de cada marca vale
+      remotas = data;
+      var ix = lerIdx(), lib = (typeof MARCAS === "object" && MARCAS) || {}, baixar = Object.keys(data).filter(function (k) { return ix[k] !== data[k] || !lib[k]; }), chegou = {};
+      return emLotes(baixar, 6, function (k) {
+        return comTempo(client.storage.from(BUCKET).download(MPASTA + "/" + data[k]), 60000, "logo demorou").then(function (x) { if (x.error) throw x.error; return paraDataURL(x.data); })
+          .then(function (u) { chegou[k] = u; ix[k] = data[k]; }, function (e) { console.warn("logo", k, e); });
+      }).then(function () {
+        gravarIdx(ix); if (Object.keys(chegou).length && window.marcasRecebidas) window.marcasRecebidas(chegou);
+        mOk();
+        // logos que só existem neste navegador sobem para o time
+        Object.keys(lib).forEach(function (k) { if (!data[k] && !chegou[k]) subirMarca(k, lib[k]); });
+      });
+    }).catch(function (e) { console.warn("biblioteca de marcas", e); mOk(); });
+  }
+
   montarBotoes();
-  portao().then(retomar).catch(function () {});
+  portao().then(function () { iniciarMarcas(); return retomar(); }).catch(function () {});
 })();
