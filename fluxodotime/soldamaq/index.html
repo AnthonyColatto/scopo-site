@@ -151,6 +151,7 @@ details.grp[open]{padding-bottom:10px}
 .note{font-weight:800;font-style:italic;text-transform:uppercase;font-size:.52em;line-height:1.1}
 .vgrid{position:absolute;display:grid}
 .fitbox{overflow:hidden}
+ #spread .card[data-aperto]{box-shadow:inset 0 0 0 2px #e53935}
 .imgflex{position:relative;flex:1 1 auto;width:100%;min-height:28%}
 .imgflex>i{position:absolute;inset:0;background:center/contain no-repeat}
 .pend{position:absolute;inset:6px;border:2px dashed #9aa79d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#5f6e63;font:600 11px/1.3 var(--f-ui);text-align:center;background:repeating-linear-gradient(135deg,#0000 0 10px,#00000008 10px 20px)}
@@ -826,6 +827,11 @@ function renderProduct(it, wpx, hpx, mode){
     const bigP = it.cs>=2 && it.rs===1 ? 3.6 : 3.3;
     txt.innerHTML = `<div style="display:flex;flex-direction:column;gap:.3em;align-items:flex-end;width:100%"><div class="ttl" style="color:${s.title}">${esc(it.desc)}</div>${tagsHTML(it,s)}</div><div style="display:flex;flex-direction:column;gap:.28em;align-items:flex-end">${brandHTML(it,s)}${priceBlock(it,s,{big:bigP})}</div>`;
     card.append(txt);
+    // letra mínima (P.minPt): se o texto não cabe no piso, a foto cede largura para ele (fitCards chama _ceder)
+    card._ceder = f => { const iw2=iw*f; txt.style.left=(iw2+pad*0.4)+'px'; const b={l:pad*0.6, t:pad, w:iw2-pad*0.6, h:hpx-pad*2};
+      const im=card.querySelector(':scope>.img'), ph=card.querySelector(':scope>.ph-img');
+      if(im){ const z=s.imgZoom||1, cw=b.w*z, ch=b.h*z; Object.assign(im.style,{left:(b.l+(b.w-cw)/2+(s.imgX||0)*MM)+'px',top:(b.t+(b.h-ch)/2+(s.imgY||0)*MM)+'px',width:cw+'px',height:ch+'px'}); }
+      if(ph){ ph.style.width=b.w+'px'; } };
   }
   // imagem
   if(!imgBox){}
@@ -839,13 +845,31 @@ function renderProduct(it, wpx, hpx, mode){
   if(it.note && !hasV){ const n=el('div',{class:'note',style:{position:'absolute',left:pad+'px',bottom:pad+'px',width:(wpx*0.36)+'px',color:s.title}}); n.textContent=it.note; card.append(n); }
   return card;
 }
+/* conta os produtos que, mesmo com a foto cedendo, ficaram abaixo da letra mínima */
+function contarApertos(){
+  const host=$('#rhost')||document.body, box=el('div',{style:{position:'absolute',left:'-99999px',top:0}}); host.append(box); const out=[];
+  try{ for(let si=0;si<SPREADS.length;si++){ box.innerHTML=''; const r=renderSpread(si,{mode:'export'}); box.append(r); fitCards(r);
+    r.querySelectorAll('.card[data-aperto]').forEach(c=>{ const t=c.querySelector('.ttl'); out.push({si, d:(t&&t.textContent||'').trim().slice(0,40)}); }); } }
+  finally{ box.remove(); } return out;
+}
+function apertosMsg(ap){ if(!P.minPt) return 'Letra mínima desligada.'; if(!ap.length) return `Todos os produtos ficaram com letra de <b>${String(P.minPt).replace('.',',')} pt</b> ou mais.`;
+  const por={}; ap.forEach(a=>{ (por[a.si+1]=por[a.si+1]||[]).push(a.d); });
+  return `<b>${ap.length}</b> produto(s) não couberam com ${String(P.minPt).replace('.',',')} pt e estão marcados em vermelho: `+Object.keys(por).map(k=>`lâmina ${k} (${por[k].length})`).join(', ')+'. Aumente o bloco ou encurte a descrição.'; }
+/* Letra mínima para impressão (P.minPt, em pt; só nas lâminas do tabloide). Sem ela o texto encolhe até caber, como sempre.
+   Com ela: encolhe só até o piso; se ainda não couber, a foto cede até 30% da largura; só então, em último caso, desce do piso
+   (em passos finos, para ficar o mais perto possível do piso) e o bloco fica marcado como apertado (data-aperto) para o designer aumentar o bloco. */
+function minPtPx(){ return (+P.minPt||0)*0.3528*MM; }
 function fitCards(root){
+  const piso = (root.matches&&root.matches('.sp-root')||root.querySelector('.sp-root')) ? minPtPx() : 0;
   root.querySelectorAll('.card[data-fs]').forEach(card=>{
     let fs=+card.dataset.fs; const boxes=[...card.querySelectorAll('.fitbox')];
     // zoom/deslocamento da foto não entra na conta: só a foto cresce, o texto fica como está
     const fotos=[...card.querySelectorAll('.imgflex>i')].map(i=>[i,i.style.transform]); fotos.forEach(([i])=>i.style.transform='none');
     const over=()=>boxes.some(b=>b.scrollHeight>b.clientHeight+1.5||b.scrollWidth>b.clientWidth+1.5);
-    let n=0; while(n<16 && over()){ fs*=0.95; card.style.fontSize=fs+'px'; n++; }
+    const minFs = piso ? Math.min(fs, piso) : 0;
+    let n=0; while(n<16 && over()){ let nf=fs*0.95; if(nf<minFs){ if(fs-minFs<0.01) break; nf=minFs; } fs=nf; card.style.fontSize=fs+'px'; n++; }
+    if(piso && over() && card._ceder){ for(let f=0.95; f>0.69 && over(); f-=0.05) card._ceder(f); }
+    if(piso){ let k=0; while(k<40 && over()){ fs*=0.98; card.style.fontSize=fs+'px'; k++; } if(fs<piso-0.05) card.dataset.aperto='1'; else delete card.dataset.aperto; }
     fotos.forEach(([i,t])=>i.style.transform=t);
     // modo livre: cada peça se ajusta sozinha ao próprio tamanho
     card.querySelectorAll('.ffit').forEach(b=>{ let f=parseFloat(getComputedStyle(b).fontSize), k=0;
@@ -997,7 +1021,7 @@ let thumbT;
 /* miniaturas: cada lâmina só é redesenhada quando ela muda, e só quando aparece na lista.
    Antes todas eram refeitas a cada alteração, o que travava projetos com muitas lâminas. */
 const thumbCache=new Map(); let thumbIO=null;
-function thumbKey(si){ return JSON.stringify([SPREADS[si].map(pi=>P.pages[pi]), P.layers.filter(l=>l.spread===si), P.grid, P.font, PW, PH, P.brands]); }
+function thumbKey(si){ return JSON.stringify([SPREADS[si].map(pi=>P.pages[pi]), P.layers.filter(l=>l.spread===si), P.grid, P.font, PW, PH, P.brands, P.minPt]); }
 function drawThumb(si, tw2, sc){ const key=thumbKey(si), c=thumbCache.get(si);
   if(c && c.key===key){ tw2.innerHTML=''; tw2.append(c.node); return; }
   const r=renderSpread(si,{mode:'thumb'}); r.style.transform=`scale(${sc})`; r.style.transformOrigin='0 0'; r.style.position='absolute';
@@ -1527,9 +1551,21 @@ function inspPage(box){
   box.append(el('div',{class:'sec'}, H('Padrão do tabloide'),
     el('div',{class:'hint'},'Grade-base: blocos iguais. Mudar aqui recalcula todas as lâminas.'),
     el('div',{class:'row2'}, F('Colunas', gridIn('cols')), F('Linhas', gridIn('rows'))),
+    (()=>{ const s1=el('select',{class:'inp'}); [['','Livre (encolhe até caber)'],[7,'7 pt'],[7.5,'7,5 pt'],[8,'8 pt'],[8.5,'8,5 pt'],[9,'9 pt']].forEach(([v,t])=>s1.append(el('option',{value:v},t))); s1.value=P.minPt?String(P.minPt):'';
+      s1.onchange=()=>{ if(s1.value) P.minPt=Number(s1.value); else delete P.minPt; changed({insp:true}); if(P.minPt) toast(apertosMsg(contarApertos()),8000); };
+      const conf=el('button',{class:'btn sm ghost',onclick:()=>toast(apertosMsg(contarApertos()),9000)},'Conferir letras');
+      return el('div',{}, F('Letra mínima na impressão',s1), el('div',{class:'hint'},'Descrição e preço não descem desse corpo: primeiro a foto cede espaço; o bloco que mesmo assim não couber fica marcado em vermelho para você aumentar.'), P.minPt?el('div',{class:'acts',style:{paddingTop:0}},conf):null); })(),
     (()=>{ const cfg=cfgFromProject(); const wrap=el('div',{});
       const lam=el('input',{class:'inp',type:'number',min:1,max:64,value:lamCount()});
-      const aplicar=el('button',{class:'btn sm',onclick:()=>{ applyCfg(cfg); const m=setPageCount(perLam()*Math.max(1,Number(lam.value)||1)); computeSpreads(); renderAll(); toast(`Tamanho: ${laminaLabel()}${m?` · <b>${m}</b> bloco(s) foram para a bandeja`:''}`); }},'Aplicar tamanho');
+      const aplicar=el('button',{class:'btn sm',onclick:()=>{ const w0=PW, h0=PH, pr0=P.pairing, n0=P.name;
+        applyCfg(cfg); const m=setPageCount(perLam()*Math.max(1,Number(lam.value)||1)); computeSpreads();
+        const mudou = PW!==w0 || PH!==h0 || P.pairing!==pr0, menor = PW*PH < w0*h0-1;
+        // outro formato vira outro projeto: salvar no FLUXO não substitui a versão no tamanho antigo
+        if(mudou){ delete P.fluxoId; const z=SIZES.find(z=>z.w===PW&&z.h===PH&&z.pairing===P.pairing); P.name=(P.name||'Tabloide').replace(/\s+·\s+(A3|50 ?× ?35|\d+ ?× ?\d+).*$/i,'')+' · '+(z&&z.k==='a3a4'?'A3':z&&z.k==='50x35'?'50×35':cm(perLam()*PW)+'×'+cm(PH)); }
+        if(mudou && menor && !P.minPt) P.minPt=8;
+        footerFit(); renderAll();
+        const ap = mudou&&P.minPt ? contarApertos() : null;
+        toast(`Tamanho: ${laminaLabel()}${m?` · <b>${m}</b> bloco(s) foram para a bandeja`:''}${mudou?`<br>Virou o projeto <b>${esc(P.name)}</b>: o de ${esc(n0||'antes')} continua salvo como estava.`:''}${ap?'<br>'+apertosMsg(ap):''}`, 9000); }},'Aplicar tamanho');
       lam.addEventListener('change',()=>{ const m=setPageCount(perLam()*Math.max(1,Number(lam.value)||1)); if(m) toast(`<b>${m}</b> bloco(s) das lâminas removidas foram para a bandeja`); renderAll(); });
       wrap.append(sizeForm(cfg), el('div',{class:'acts',style:{paddingTop:0}},aplicar), F(P.pairing==='pares'?'Lâminas (2 páginas cada)':'Páginas',lam), el('div',{class:'hint'},'Os produtos se reorganizam sozinhos na grade; textos e PNGs livres acompanham a nova proporção.'));
       return wrap; })(),
