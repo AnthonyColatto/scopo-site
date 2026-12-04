@@ -1265,7 +1265,7 @@ function color(obj,key){ const w=el('div',{class:'colr'}); brDatalist(); const c
 function seg(obj,key,opts,onch){ const w=el('div',{class:'seg'}); opts.forEach(([v,l])=>{ const b=el('button',{class:obj[key]===v?'on':'',onclick:()=>{ obj[key]=v; [...w.children].forEach(x=>x.classList.remove('on')); b.classList.add('on'); changed(); onch&&onch(v); }},l); w.append(b); }); return w; }
 function chk(obj,key,label,onch){ const i=el('input',{type:'checkbox',id:`f-${key}`}); i.checked=!!obj[key]; i.addEventListener('change',()=>{ obj[key]=i.checked; changed(); onch&&onch(); }); return el('label',{class:'chk'},i,label); }
 function sel(obj,key,opts){ const s=el('select',{class:'inp',id:`f-${key}`}); opts.forEach(([v,l])=>s.append(el('option',{value:v},l))); s.value=String(obj[key]); s.addEventListener('change',()=>{ const v=s.value; obj[key]= isNaN(Number(v))||v===''?v:Number(v); changed(); }); return s; }
-function imgPick(onImg, label='Trocar imagem', rm=true){ return el('button',{class:'btn sm',onclick:()=>pickOne(async f=>{ const id=await loadImageFile(f,rm); onImg(id); })},label); }
+function imgPick(onImg, label='Trocar imagem', rm=true, alvoMM){ return el('button',{class:'btn sm',onclick:()=>pickOne(async f=>{ const id=await loadImageFile(f,rm,typeof alvoMM==='function'?alvoMM():alvoMM); onImg(id); })},label); }
 function H(t){ return el('h4',{},t); }
 // editor de fundo: cor sólida, degradê linear/radial com até 3 cores, imagem por cima
 function bgEditor(o, specTxt){
@@ -1528,7 +1528,7 @@ function inspPage(box){
       if(f.mode==='arte'){
         s.append(spec('Tamanho da arte do rodapé', `${dims(PW+6, f.h+3)} (${cm(PW)} cm + 3 mm de sangria em cada lado; altura ${f.h} mm + 3 mm de sangria embaixo). JPG ou PNG em RGB, textos a 5 mm do corte.`),
           el('div',{class:'row2'}, F('Altura (mm)', numIn(f,'h',{step:1,min:5})), F('Encaixe', sel(f,'fit',[['cover','Preencher'],['contain','Inteira']]))),
-          el('div',{class:'acts'}, imgPick(id=>{f.img=id; changed({insp:true});},f.img?'Trocar arte do rodapé':'Subir arte do rodapé',false), f.img?el('button',{class:'btn sm ghost',onclick:()=>{f.img=null;changed({insp:true});}},'Remover'):null),
+          el('div',{class:'acts'}, imgPick(id=>{f.img=id; changed({insp:true});},f.img?'Trocar arte do rodapé':'Subir arte do rodapé',false,()=>({w:PW+6,h:f.h+3})), f.img?el('button',{class:'btn sm ghost',onclick:()=>{f.img=null;changed({insp:true});}},'Remover'):null),
           chk(f,'artText','Escrever o texto por cima da arte'),
           el('div',{class:'hint'},'Precisa de algo a mais no rodapé? Use + Texto e + PNG: as camadas livres ficam por cima do rodapé.'));
       }
@@ -1554,7 +1554,9 @@ function inspPage(box){
     (()=>{ const s1=el('select',{class:'inp'}); [['','Livre (encolhe até caber)'],[7,'7 pt'],[7.5,'7,5 pt'],[8,'8 pt'],[8.5,'8,5 pt'],[9,'9 pt']].forEach(([v,t])=>s1.append(el('option',{value:v},t))); s1.value=P.minPt?String(P.minPt):'';
       s1.onchange=()=>{ if(s1.value) P.minPt=Number(s1.value); else delete P.minPt; changed({insp:true}); if(P.minPt) toast(apertosMsg(contarApertos()),8000); };
       const conf=el('button',{class:'btn sm ghost',onclick:()=>toast(apertosMsg(contarApertos()),9000)},'Conferir letras');
-      return el('div',{}, F('Letra mínima na impressão',s1), el('div',{class:'hint'},'Descrição e preço não descem desse corpo: primeiro a foto cede espaço; o bloco que mesmo assim não couber fica marcado em vermelho para você aumentar.'), P.minPt?el('div',{class:'acts',style:{paddingTop:0}},conf):null); })(),
+      const pes=pesadas().length;
+      const alv=el('button',{class:'btn sm'+(pes?'':' ghost'),onclick:()=>aliviarProjeto()},pes?`Aliviar ${pes} imagem(ns) pesada(s)`:'Aliviar imagens pesadas');
+      return el('div',{}, el('div',{class:'acts',style:{paddingTop:0}},alv), F('Letra mínima na impressão',s1), el('div',{class:'hint'},'Descrição e preço não descem desse corpo: primeiro a foto cede espaço; o bloco que mesmo assim não couber fica marcado em vermelho para você aumentar.'), P.minPt?el('div',{class:'acts',style:{paddingTop:0}},conf):null); })(),
     (()=>{ const cfg=cfgFromProject(); const wrap=el('div',{});
       const lam=el('input',{class:'inp',type:'number',min:1,max:64,value:lamCount()});
       const aplicar=el('button',{class:'btn sm',onclick:()=>{ const w0=PW, h0=PH, pr0=P.pairing, n0=P.name;
@@ -1713,7 +1715,31 @@ async function logoFile(file){ const src=await readURL(file); return addAsset(lo
 async function logoPretoDe(id){ const src=asset(id); if(!src) return id; return addAsset(await logoMono(src)); }
 // P.cutSrc guarda {foto recortada: foto original}: dá para voltar a foto com fundo quando quiser
 function cutReg(cut, orig){ if(cut&&orig&&cut!==orig) (P.cutSrc=P.cutSrc||{})[cut]=orig; return cut; }
-async function loadImageFile(file, rm){ const src=await readURL(file); if(!rm) return addAsset(src); const orig=addAsset(src); return cutReg(addAsset(await removeBg(src)), orig); }
+/* Imagem pesada demais trava o editor (uma arte de 12600 × 7775 px ocupa ~400 MB de memória a cada desenho).
+   Reduz na subida: com alvo em mm, para 320 dpi do tamanho final; sem alvo, lado maior até 6000 px (50 × 35 inteira a 300 dpi).
+   Imagem menor que isso entra intacta, sem recompressão. JPG sai JPG (qualidade 92), PNG continua PNG. */
+const IMG_MAXPX=6000;
+async function aliviarImg(src, alvoMM){
+  const im=await loadImg(src), w=im.naturalWidth, h=im.naturalHeight;
+  let k = IMG_MAXPX/Math.max(w,h);
+  if(alvoMM&&alvoMM.w&&alvoMM.h){ const pw=alvoMM.w/25.4*320, ph=alvoMM.h/25.4*320; k=Math.max(pw/w, ph/h); }
+  if(!(k<0.97)) return src;
+  const nw=Math.round(w*k), nh=Math.round(h*k), cv=document.createElement('canvas'); cv.width=nw; cv.height=nh;
+  const g=cv.getContext('2d'); g.imageSmoothingEnabled=true; g.imageSmoothingQuality='high'; g.drawImage(im,0,0,nw,nh);
+  return /^data:image\/png/i.test(src) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg',0.92);
+}
+/* reduz as imagens que já estão no projeto (mesmo id, então tudo que usa a imagem continua ligado) */
+function pesadas(){ return Object.keys(ASSETS).filter(k=>!(k in IMGS) && typeof ASSETS[k]==='string' && ASSETS[k].length>6e6); }
+async function aliviarProjeto(){
+  const alvo={}; P.pages.forEach(p=>{ const f=p.footer; if(f&&f.on&&f.mode==='arte'&&f.img) alvo[f.img]={w:PW+6,h:f.h+3}; });
+  const ids=Object.keys(ASSETS).filter(k=>!(k in IMGS) && /^data:image\/(jpe?g|png|webp)/i.test(ASSETS[k]||''));
+  let n=0, antes=0, depois=0; toast(`Conferindo ${ids.length} imagens…`);
+  for(const id of ids){ const src=ASSETS[id]; let novo; try{ novo=await aliviarImg(src, alvo[id]); }catch(e){ continue; } if(novo!==src && novo.length<src.length){ ASSETS[id]=novo; n++; antes+=src.length; depois+=novo.length; } }
+  thumbCache.clear(); renderAll(); changed({now:true});
+  const mb=v=>(v*0.75/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1});
+  toast(n?`<b>${n}</b> imagem(ns) reduzida(s) para 300 dpi do tamanho de uso: ${mb(antes)} MB → ${mb(depois)} MB. Salve no FLUXO para guardar.`:'Nenhuma imagem acima do necessário para impressão.', 9000);
+}
+async function loadImageFile(file, rm, alvoMM){ const src=await aliviarImg(await readURL(file), alvoMM); if(!rm) return addAsset(src); const orig=addAsset(src); return cutReg(addAsset(await removeBg(src)), orig); }
 async function reprocess(id){ const src=asset(id); if(!src) return id; return cutReg(addAsset(await removeBg(src)), (P.cutSrc&&P.cutSrc[id])||id); }
 // Corte da foto: recorta o pedaço escolhido da foto original, na resolução original, sem recompressão (PNG).
 // P.cropSrc guarda {foto cortada: {src: foto de origem, x, y, w, h em fração}} para refazer ou desfazer o corte.
@@ -2288,7 +2314,8 @@ $('#b-save').onclick=()=>{
   catch(e){ toast('O navegador não deixou salvar aqui (imagens muito pesadas ou janela anônima). Use Exportar › Projeto .json.'); }
 };
 function openSaved(){ try{ const raw=localStorage.getItem('soldamaq-tabloide'); if(!raw) return false; loadJSON(raw); return true; }catch(e){ return false; } }
-function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); try{ marcasDoProjeto(); }catch(e){} }
+function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); try{ marcasDoProjeto(); }catch(e){}
+  const pes=pesadas().length; if(pes) setTimeout(()=>toast(`Este projeto tem <b>${pes}</b> imagem(ns) muito pesada(s) e o editor pode ficar lento. Em Padrão do tabloide, clique em <b>Aliviar imagens pesadas</b> (reduz para 300 dpi do tamanho de uso).`,12000),1500); }
 
 /* =====================================================================
    EXPORTAÇÃO
