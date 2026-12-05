@@ -2333,14 +2333,17 @@ async function save(filename, blob){
 function carregaImg(src){ return new Promise((ok,er)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=er; im.src=src; }); }
 async function bgParaImg(root){
   const jobs=[];
-  root.querySelectorAll('*').forEach(e=>{ if(e.children.length) return; const cs=getComputedStyle(e), m=/^url\("?(.*?)"?\)$/.exec(cs.backgroundImage||'');
-    if(!m||cs.backgroundRepeat!=='no-repeat') return; const W=e.clientWidth,H=e.clientHeight; if(W<2||H<2) return; const src=m[1];
-    jobs.push(carregaImg(src).then(im=>{ const iw=im.naturalWidth, ih=im.naturalHeight; if(!iw||!ih) return; const bs=cs.backgroundSize; let w,h;
+  // a imagem pode ser a 1ª de várias camadas (banner/bloco com imagem por cima de cor ou degradê): pega só a 1ª e deixa as outras no elemento
+  const camada=v=>{ const r=[]; let d=0, a=0; for(let i=0;i<v.length;i++){ const ch=v[i]; if(ch==='(') d++; else if(ch===')') d--; else if(ch===','&&!d){ r.push(v.slice(a,i).trim()); a=i+1; } } r.push(v.slice(a).trim()); return r; };
+  root.querySelectorAll('*').forEach(e=>{ if(e.children.length) return; const cs=getComputedStyle(e), bi=cs.backgroundImage||'', m=/^url\("?([^")]*)"?\)/.exec(bi);
+    if(!m) return; const L=camada(bi), resto=L.slice(1), rep=camada(cs.backgroundRepeat||''), siz=camada(cs.backgroundSize||''), pos=camada(cs.backgroundPosition||'');
+    if(rep[0]!=='no-repeat') return; const W=e.clientWidth,H=e.clientHeight; if(W<2||H<2) return; const src=m[1];
+    jobs.push(carregaImg(src).then(im=>{ const iw=im.naturalWidth, ih=im.naturalHeight; if(!iw||!ih) return; const bs=siz[0]; let w,h;
       if(bs==='contain'){ const k=Math.min(W/iw,H/ih); w=iw*k; h=ih*k; }
       else if(bs==='cover'){ const k=Math.max(W/iw,H/ih); w=iw*k; h=ih*k; }
       else { const p=bs.split(' '), pv=(v,ref)=>!v||v==='auto'?null:v.endsWith('%')?parseFloat(v)/100*ref:parseFloat(v); w=pv(p[0],W); h=pv(p[1],H);
         if(w==null&&h==null){ w=iw; h=ih; } else if(w==null) w=h*iw/ih; else if(h==null) h=w*ih/iw; }
-      const ps=(cs.backgroundPosition||'50% 50%').split(' '), pp=(v,free)=>!v?free/2:v.endsWith('%')?parseFloat(v)/100*free:parseFloat(v)||0;
+      const ps=(pos[0]||'50% 50%').split(' '), pp=(v,free)=>!v?free/2:v.endsWith('%')?parseFloat(v)/100*free:parseFloat(v)||0;
       let x=pp(ps[0],W-w), y=pp(ps[1],H-h); const cover=w>W+1||h>H+1;
       const tm=/^matrix\(([^)]+)\)$/.exec(cs.transform||'');
       // foto girada: o <img> fica no lugar sem giro e o próprio elemento continua girado (o html2canvas gira os dois juntos)
@@ -2352,7 +2355,10 @@ async function bgParaImg(root){
       else if(!gira && cs.transform&&cs.transform!=='none') return;
       const img=document.createElement('img'); img.src=src; img.alt=''; if(!e.closest('.blogo')) img.dataset.foto='1';
       img.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;max-width:none;max-height:none;margin:0;padding:0;border:0`;
-      if(cs.position==='static') e.style.position='relative'; if(cover) e.style.overflow='hidden'; e.style.backgroundImage='none'; e.append(img); }).catch(()=>{})); });
+      if(cs.position==='static') e.style.position='relative'; if(cover) e.style.overflow='hidden';
+      if(resto.length && resto.some(x=>x!=='none')){ e.style.backgroundImage=resto.join(', '); e.style.backgroundRepeat=rep.slice(1).join(', ')||'repeat'; e.style.backgroundSize=siz.slice(1).join(', ')||'auto'; e.style.backgroundPosition=pos.slice(1).join(', ')||'0% 0%'; }
+      else e.style.backgroundImage='none';
+      e.append(img); }).catch(()=>{})); });
   await Promise.all(jobs);
 }
 /* Onde há foto/arte no canvas (em px do canvas). O CMYK usa isso para não aplicar o preto 100% nem o overprint
