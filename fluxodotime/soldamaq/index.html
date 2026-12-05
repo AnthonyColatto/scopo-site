@@ -2428,7 +2428,7 @@ async function impoSide(pair, s, {bleed=3, dpi=300, creep=0}){
    Cores somam no máximo o limite de tinta escolhido (TAC), para a rotativa secar sem borrar.
    Preto sobre cor sai sobreposto (a cor do fundo continua por baixo do K, ~0,2 mm), como o overprint da pré-impressão:
    se o registro da rotativa variar, não abre filete branco em volta do texto. Preto sobre branco continua só K.
-   O resultado vira um JPEG CMYK (padrão Adobe, como o Photoshop grava), que o PDF usa sem nova conversão.
+   O resultado vira um JPEG CMYK com os valores diretos (sem a inversão da Adobe), que o PDF usa sem nova conversão.
    ===================================================================== */
 const CMYK = (()=>{
   const ZN=[0,1,5,6,14,15,27,28,2,4,7,13,16,26,29,42,3,8,12,17,25,30,41,43,9,11,18,24,31,40,44,53,10,19,23,32,39,45,52,54,20,22,33,38,46,51,55,60,21,34,37,47,50,56,59,61,35,36,48,49,57,58,62,63];
@@ -2472,7 +2472,7 @@ const CMYK = (()=>{
     const put16=v=>{ put(v>>8&255); put(v&255); };
     let bb=0, bc=0; const bits=(code,n)=>{ bb=(bb<<n)|code; bc+=n; while(bc>=8){ const by=(bb>>(bc-8))&255; put(by); if(by===255) put(0); bc-=8; } bb&=(1<<bc)-1; };
     put16(0xFFD8);
-    put16(0xFFEE); put16(14); [65,100,111,98,101].forEach(put); put16(100); put16(0); put16(0); put(0);   // Adobe, sem transformação de cor
+    // sem marcador Adobe: os valores vão diretos (0 = sem tinta), e o PDF sai sem /Decode. Assim Acrobat, Illustrator e RIP leem igual
     put16(0xFFDB); put16(67); put(0); for(let i=0;i<64;i++) put(zz[i]);
     put16(0xFFC0); put16(20); put(8); put16(h); put16(w); put(4); for(let c=1;c<=4;c++){ put(c); put(0x11); put(0); }
     put16(0xFFC4); put16(2+29+179); put(0x00); DC_N.forEach(put); DC_V.forEach(put); put(0x10); AC_N.forEach(put); AC_V.forEach(put);
@@ -2483,7 +2483,7 @@ const CMYK = (()=>{
     for(let my=0;my<by;my++){
       for(let mx=0;mx<bx;mx++) for(let ci=0;ci<4;ci++){
         const P=planes[ci];
-        for(let yy=0;yy<8;yy++){ const sy=Math.min(h-1,my*8+yy)*w; for(let xx=0;xx<8;xx++) d[yy*8+xx]=P[sy+Math.min(w-1,mx*8+xx)]-128; }
+        for(let yy=0;yy<8;yy++){ const sy=Math.min(h-1,my*8+yy)*w; for(let xx=0;xx<8;xx++) d[yy*8+xx]=127-P[sy+Math.min(w-1,mx*8+xx)]; }
         for(let o=0;o<64;o+=8){ const d0=d[o],d1=d[o+1],d2=d[o+2],d3=d[o+3],d4=d[o+4],d5=d[o+5],d6=d[o+6],d7=d[o+7];
           const t0=d0+d7,t7=d0-d7,t1=d1+d6,t6=d1-d6,t2=d2+d5,t5=d2-d5,t3=d3+d4,t4=d3-d4;
           let a=t0+t3, e=t0-t3, b2=t1+t2, f=t1-t2; d[o]=a+b2; d[o+4]=a-b2; const z1=(f+e)*0.707106781; d[o+2]=e+z1; d[o+6]=e-z1;
@@ -2553,6 +2553,9 @@ function openExport(){
     const addPrint=async(doc,cv,x,y,w,h)=>{ if(!emCMYK){ doc.addImage(cv.toDataURL('image/jpeg',0.95),'JPEG',x,y,w,h,undefined,'FAST'); return; }
       const base=status.textContent.replace(/…$/,''); const j=await CMYK.deCanvas(cv,{tac:Number(tac.value),q:qual,dpi:Number(dpi.value),tick:async f=>{ status.textContent=`${base} · convertendo para CMYK ${Math.round(f*100)}%…`; await new Promise(r=>setTimeout(r)); }});
       doc.addImage(j,'JPEG',x,y,w,h,undefined,'NONE'); };
+    // o jsPDF põe /Decode [1 0 1 0 1 0 1 0] em toda imagem CMYK (convenção do JPEG invertido da Adobe). O nosso JPEG não é invertido: some com o Decode, trocando por espaços do mesmo tamanho (não mexe no xref)
+    const saida=doc=>{ if(!emCMYK) return doc.output('blob'); const u=new Uint8Array(doc.output('arraybuffer')), t=Array.from('/Decode [1 0 1 0 1 0 1 0]',c=>c.charCodeAt(0)), n=t.length;
+      for(let i=0;i<=u.length-n;i++){ if(u[i]!==47) continue; let k=0; while(k<n&&u[i+k]===t[k]) k++; if(k===n){ u.fill(32,i,i+n); i+=n-1; } } return new Blob([u],{type:'application/pdf'}); };
     // marcas de corte na cor de registro (aparecem nas 4 chapas); texto da página só no K
     const markColor=doc=>{ if(emCMYK){ doc.setDrawColor(1,1,1,1); doc.setTextColor(0,0,0,1); } else doc.setDrawColor(0); };
     const sufixo = emCMYK? '-cmyk' : '';
@@ -2573,7 +2576,7 @@ function openExport(){
             doc.text('dobra', xm+1, y0-o-L+1.5); }
         }
         bar.style.width='100%'; status.textContent='Gerando arquivo…';
-        await save(`${slugify(P.name)}-grafica-caderno${sufixo}.pdf`, doc.output('blob'));
+        await save(`${slugify(P.name)}-grafica-caderno${sufixo}.pdf`, saida(doc));
       } else if((kind==='print'||kind==='digital') && pag.value==='lamina'){
         const {jsPDF}=(await needLib('jspdf',LIB.pdf)); const b= kind==='print'? Number(bleed.value):0; const mk= kind==='print'&&marks.checked? 9:0; const d= kind==='print'? Number(dpi.value):150;
         const sis= scope.value==='atual'?[ui.spread]:SPREADS.map((_,i)=>i); let doc=null;
@@ -2588,7 +2591,7 @@ function openExport(){
             doc.setFontSize(6); doc.text(`${P.name} · Lâmina ${si+1}/${SPREADS.length} · ${LW}×${PH} mm · sangria ${b} mm · ${new Date().toLocaleDateString('pt-BR')}`, x0, Hh-3); }
         }
         bar.style.width='100%'; status.textContent='Gerando arquivo…';
-        await save(`${slugify(P.name)}-${kind==='print'?'grafica':'digital'}-laminas${sufixo}.pdf`, doc.output('blob'));
+        await save(`${slugify(P.name)}-${kind==='print'?'grafica':'digital'}-laminas${sufixo}.pdf`, saida(doc));
       } else if((kind==='png'||kind==='jpeg') && P.pairing==='pares'){
         const JSZip=await needLib('JSZip',LIB.zip); const zip=new JSZip(); const type= kind==='png'?'image/png':'image/jpeg';
         const sis= scope.value==='atual'?[ui.spread]:SPREADS.map((_,i)=>i);
@@ -2607,7 +2610,7 @@ function openExport(){
             doc.setFontSize(6); doc.text(`${P.name} · Lâmina ${list[i]+1}/${P.pages.length} · ${PW}×${PH} mm · sangria ${b} mm · ${new Date().toLocaleDateString('pt-BR')}`, x0, Hh-3); }
         }
         bar.style.width='100%'; status.textContent='Gerando arquivo…';
-        await save(`${slugify(P.name)}-${kind==='print'?'grafica':'digital'}${sufixo}.pdf`, doc.output('blob'));
+        await save(`${slugify(P.name)}-${kind==='print'?'grafica':'digital'}${sufixo}.pdf`, saida(doc));
       } else {
         const JSZip=await needLib('JSZip',LIB.zip); const zip=new JSZip(); const type= kind==='png'?'image/png':'image/jpeg';
         for(let i=0;i<list.length;i++){ status.textContent=`Renderizando lâmina ${list[i]+1} (${i+1}/${list.length})…`; bar.style.width=(i/list.length*100)+'%'; const cv=await renderPageCanvas(list[i],{dpi:150}); zip.file(`lamina-${String(list[i]+1).padStart(2,'0')}.${kind==='png'?'png':'jpg'}`, await toBlob(cv,type,0.9)); }
