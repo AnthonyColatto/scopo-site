@@ -2350,10 +2350,20 @@ async function bgParaImg(root){
         const o=(cs.transformOrigin||'').split(' ').map(parseFloat), ox=isNaN(o[0])?W/2:o[0], oy=isNaN(o[1])?H/2:o[1];
         x=ox+(x-ox)*v[0]+v[4]; y=oy+(y-oy)*v[3]+v[5]; w*=v[0]; h*=v[3]; e.style.transform='none'; }
       else if(!gira && cs.transform&&cs.transform!=='none') return;
-      const img=document.createElement('img'); img.src=src; img.alt='';
+      const img=document.createElement('img'); img.src=src; img.alt=''; if(!e.closest('.blogo')) img.dataset.foto='1';
       img.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;max-width:none;max-height:none;margin:0;padding:0;border:0`;
       if(cs.position==='static') e.style.position='relative'; if(cover) e.style.overflow='hidden'; e.style.backgroundImage='none'; e.append(img); }).catch(()=>{})); });
   await Promise.all(jobs);
+}
+/* Onde há foto/arte no canvas (em px do canvas). O CMYK usa isso para não aplicar o preto 100% nem o overprint
+   dentro das fotos: numa foto escura isso quebrava as sombras em blocos (preto "quadriculado"). */
+function fotoRects(box, cv){
+  const B=box.getBoundingClientRect(), k=cv.width/B.width, out=[];
+  box.querySelectorAll('img[data-foto]').forEach(im=>{ let r=im.getBoundingClientRect(); let x0=r.left,y0=r.top,x1=r.right,y1=r.bottom;
+    for(let a=im.parentElement; a && a!==box; a=a.parentElement){ const cs=getComputedStyle(a); if(cs.overflow==='hidden'||cs.overflowX==='hidden'){ const q=a.getBoundingClientRect(); x0=Math.max(x0,q.left); y0=Math.max(y0,q.top); x1=Math.min(x1,q.right); y1=Math.min(y1,q.bottom); } }
+    x0=Math.max(x0,B.left); y0=Math.max(y0,B.top); x1=Math.min(x1,B.right); y1=Math.min(y1,B.bottom);
+    if(x1-x0>1 && y1-y0>1) out.push([Math.floor((x0-B.left)*k),Math.floor((y0-B.top)*k),Math.ceil((x1-B.left)*k),Math.ceil((y1-B.top)*k)]); });
+  return out;
 }
 /* lâmina inteira (as páginas lado a lado) em um canvas */
 async function renderSpreadCanvas(si, {bleed=0, dpi=150}={}){
@@ -2366,7 +2376,7 @@ async function renderSpreadCanvas(si, {bleed=0, dpi=150}={}){
   box.append(r); host.append(box); fitCards(box); await bgParaImg(box);
   const scale=Math.min((dpi/25.4)/MM, 15000/((n*PW+2*bleed)*MM));
   const cv=await h2c(box,{scale, backgroundColor:'#ffffff', useCORS:true, logging:false});
-  host.innerHTML=''; return cv;
+  cv._fotos=fotoRects(box,cv); host.innerHTML=''; return cv;
 }
 async function renderPageCanvas(pi, {bleed=0, dpi=150, fmtType='png'}={}){
   const h2c=await needLib('html2canvas',LIB.h2c);
@@ -2379,7 +2389,7 @@ async function renderPageCanvas(pi, {bleed=0, dpi=150, fmtType='png'}={}){
   box.append(r); host.append(box); fitCards(box); await bgParaImg(box);
   const scale = (dpi/25.4)/MM;
   const cv = await h2c(box,{scale, backgroundColor:'#ffffff', useCORS:true, logging:false});
-  host.innerHTML='';
+  cv._fotos=fotoRects(box,cv); host.innerHTML='';
   return cv;
 }
 const toBlob=(cv,type,q)=>new Promise(ok=>cv.toBlob(ok,type,q));
@@ -2406,6 +2416,8 @@ async function impoSide(pair, s, {bleed=3, dpi=300, creep=0}){
     const x0=k?PW+b:0, dx=k?(PW-d):d;
     g.save(); g.beginPath(); g.rect(x0*pxmm,0,(PW+b)*pxmm,cv.height); g.clip();
     g.drawImage(pc, dx*pxmm, 0, pc.width, pc.height); g.restore();
+    const cx0=x0*pxmm, cx1=(x0+PW+b)*pxmm, ox=dx*pxmm; (cv._fotos=cv._fotos||[]);
+    (pc._fotos||[]).forEach(([a,b2,c,d2])=>{ const l=Math.max(cx0,a+ox), r=Math.min(cx1,c+ox); if(r-l>1) cv._fotos.push([Math.floor(l),b2,Math.ceil(r),d2]); });
   }
   return cv;
 }
@@ -2430,12 +2442,12 @@ const CMYK = (()=>{
   function tables(q){ q=Math.max(1,Math.min(100,q)); const sf=q<50?Math.floor(5000/q):200-q*2; const zz=new Uint8Array(64), fd=new Float64Array(64);
     for(let i=0;i<64;i++){ const t=Math.max(1,Math.min(255,Math.floor((QL[i]*sf+50)/100))); zz[ZN[i]]=t; fd[i]=1/(t*AAN[i>>3]*AAN[i&7]*8); } return {zz,fd}; }
   // RGB (canvas) → 4 planos com os valores invertidos (255 = sem tinta), como no JPEG CMYK da Adobe
-  function separar(data, w, h, tac, trap){ const n=w*h;
+  function separar(data, w, h, tac, trap, foto){ const n=w*h;
     const pl=[new Uint8Array(n),new Uint8Array(n),new Uint8Array(n),new Uint8Array(n)], [C,M,Y,K]=pl, lim=tac>0?tac/100:9;
     for(let i=0,j=0;i<n;i++,j+=4){
       const r=data[j]/255, g=data[j+1]/255, b=data[j+2]/255, mx=Math.max(r,g,b), mn=Math.min(r,g,b);
       let c=0,m=0,y=0,k;
-      if(mx-mn<=6/255){ k=1-(r+g+b)/3; if(k>=0.866) k=1; }               // cinza neutro: só K; preto até #222 = K 100
+      if(mx-mn<=6/255){ k=1-(r+g+b)/3; if(k>=0.866 && !(foto&&foto[i])) k=1; }               // cinza neutro: só K; preto até #222 = K 100
       else { k=1-mx; const d=1-k; c=(d-r)/d; m=(d-g)/d; y=(d-b)/d;        // troca total do cinza pelo preto
         const s=c+m+y; if(s+k>lim){ const f=(lim-k)/s; c*=f; m*=f; y*=f; } }
       C[i]=255-Math.round(c*255); M[i]=255-Math.round(m*255); Y[i]=255-Math.round(y*255); K[i]=255-Math.round(k*255);
@@ -2447,7 +2459,7 @@ const CMYK = (()=>{
         for(let y=0;y<h;y++){ const a=Math.max(0,y-trap), b=Math.min(h-1,y+trap); for(let x=0;x<w;x++){ let v=0; for(let q=a;q<=b;q++){ const t=tmp[q*w+x]; if(t>v) v=t; } out[y*w+x]=v; } }
         return out; });
       const lim255=lim*255;
-      for(let i=0;i<n;i++){ const k=255-K[i]; if(k<242) continue;
+      for(let i=0;i<n;i++){ if(foto&&foto[i]) continue; const k=255-K[i]; if(k<242) continue;
         let c=mxs[0][i], m=mxs[1][i], y=mxs[2][i]; const s=c+m+y; if(!s) continue;
         if(s+k>lim255){ const f=Math.max(0,lim255-k)/s; c*=f; m*=f; y*=f; }
         C[i]=255-Math.round(c); M[i]=255-Math.round(m); Y[i]=255-Math.round(y); }
@@ -2501,17 +2513,24 @@ const CMYK = (()=>{
   }
   async function deCanvas(cv,{tac=240,q=95,dpi=300,tick}={}){
     const w=cv.width, h=cv.height, data=cv.getContext('2d').getImageData(0,0,w,h).data;
-    const pl=separar(data,w,h,tac,Math.max(1,Math.round(0.2*dpi/25.4))); if(tick) await tick(0); return jpeg(pl,w,h,q,tick);
+    let foto=null; if(cv._fotos&&cv._fotos.length){ foto=new Uint8Array(w*h); cv._fotos.forEach(([a,b,c,d])=>{ a=Math.max(0,a); b=Math.max(0,b); c=Math.min(w,c); d=Math.min(h,d); for(let y=b;y<d;y++) foto.fill(1,y*w+a,y*w+c); }); }
+    const pl=separar(data,w,h,tac,Math.max(1,Math.round(0.2*dpi/25.4)),foto); if(tick) await tick(0); return jpeg(pl,w,h,q,tick);
   }
   return { deCanvas, separar, jpeg };
 })();
 function openExport(){
   const bleed=el('select',{class:'inp',id:'f-bleed'},el('option',{value:0},'Sem sangria'),el('option',{value:3,selected:true},'3 mm'),el('option',{value:5},'5 mm'));
-  const dpi=el('select',{class:'inp',id:'f-dpi'},el('option',{value:150},'150 dpi'),el('option',{value:300,selected:true},'300 dpi'));
+  const dpi=el('select',{class:'inp',id:'f-dpi'},el('option',{value:150},'150 dpi'),el('option',{value:300,selected:true},'300 dpi'),el('option',{value:400},'400 dpi · texto mais nítido'));
   const marks=el('input',{type:'checkbox',id:'f-marks',checked:true});
+  // Destino: ajusta cor, tinta, resolução e compressão de uma vez. Plana = couché, mais tinta, 400 dpi e JPEG praticamente sem perda.
+  const DEST={ rotativa:{cor:'cmyk',tac:240,dpi:300,q:95}, plana:{cor:'cmyk',tac:300,dpi:400,q:100} };
+  let qual=95;
+  const dest=el('select',{class:'inp',id:'f-dest'},el('option',{value:'rotativa'},'Rotativa · jornal'),el('option',{value:'plana'},'Gráfica plana · couché, nitidez máxima'),el('option',{value:'livre'},'Personalizado'));
   const cor=el('select',{class:'inp',id:'f-cor'},el('option',{value:'cmyk'},'CMYK'),el('option',{value:'rgb'},'RGB (antigo)'));
   const tac=el('select',{class:'inp',id:'f-tac'},el('option',{value:240},'240% jornal'),el('option',{value:260},'260%'),el('option',{value:300},'300% couché'),el('option',{value:0},'Sem limite'));
-  cor.onchange=()=>{ tacF.hidden=cor.value!=='cmyk'; };
+  cor.onchange=()=>{ tacF.hidden=cor.value!=='cmyk'; dest.value='livre'; };
+  const aplicaDest=()=>{ const d=DEST[dest.value]; if(!d) return; cor.value=d.cor; tac.value=String(d.tac); dpi.value=String(d.dpi); qual=d.q; tacF.hidden=cor.value!=='cmyk'; };
+  dest.onchange=aplicaDest; [tac,dpi].forEach(x=>x.addEventListener('change',()=>{ dest.value='livre'; }));
   const pag=el('select',{class:'inp',id:'f-pag'},el('option',{value:'lamina'},`Lâmina inteira · as páginas lado a lado (${P.pairing==='pares'?cm(2*PW):cm(PW)} × ${cm(PH)} cm)`),el('option',{value:'leitura'},`Leitura · uma página (${pageLabel()}) por vez`),el('option',{value:'caderno'},'Caderno cruzado · A3 frente e verso para grampo'));
   const creep=el('select',{class:'inp',id:'f-creep'},el('option',{value:0},'Sem deslocamento'),el('option',{value:.1},'0,1 mm por folha'),el('option',{value:.2},'0,2 mm por folha'),el('option',{value:.3},'0,3 mm por folha'));
   const mapa=el('div',{class:'impo-map'});
@@ -2532,7 +2551,7 @@ function openExport(){
     const emCMYK = kind==='print' && cor.value==='cmyk';
     // imagem da página no PDF da gráfica: CMYK (preto só no K) ou RGB como antes
     const addPrint=async(doc,cv,x,y,w,h)=>{ if(!emCMYK){ doc.addImage(cv.toDataURL('image/jpeg',0.95),'JPEG',x,y,w,h,undefined,'FAST'); return; }
-      const base=status.textContent.replace(/…$/,''); const j=await CMYK.deCanvas(cv,{tac:Number(tac.value),q:95,dpi:Number(dpi.value),tick:async f=>{ status.textContent=`${base} · convertendo para CMYK ${Math.round(f*100)}%…`; await new Promise(r=>setTimeout(r)); }});
+      const base=status.textContent.replace(/…$/,''); const j=await CMYK.deCanvas(cv,{tac:Number(tac.value),q:qual,dpi:Number(dpi.value),tick:async f=>{ status.textContent=`${base} · convertendo para CMYK ${Math.round(f*100)}%…`; await new Promise(r=>setTimeout(r)); }});
       doc.addImage(j,'JPEG',x,y,w,h,undefined,'NONE'); };
     // marcas de corte na cor de registro (aparecem nas 4 chapas); texto da página só no K
     const markColor=doc=>{ if(emCMYK){ doc.setDrawColor(1,1,1,1); doc.setTextColor(0,0,0,1); } else doc.setDrawColor(0); };
@@ -2603,7 +2622,7 @@ function openExport(){
   modal(P.pairing==='pares'?`Exportar ${SPREADS.length} lâminas · ${cm(2*PW)} × ${cm(PH)} cm`:`Exportar ${P.pages.length} páginas · ${pageLabel()}`, el('div',{},
     el('div',{class:'acts',style:{padding:'0 0 12px'}}, scope),
     el('div',{class:'cards'},
-      ecard('PDF para gráfica',`Lâmina inteira, página a página (${pageLabel()}) ou caderno cruzado já na ordem de dobra.`+' Com sangria e marcas para a gráfica refilar. Imagens em alta.', el('div',{style:{display:'grid',gap:'8px'}}, el('div',{class:'row2',style:{padding:0}}, F('Sangria',bleed), F('Resolução',dpi)), el('div',{class:'row2',style:{padding:0}}, corF, tacF), pagF, creepF, mapa, el('label',{class:'chk',style:{padding:0}},marks,'Marcas de corte, dobra e informações da página')), el('button',{class:'btn pri',onclick:()=>run('print')},'Gerar PDF para gráfica'),'main'),
+      ecard('PDF para gráfica',`Lâmina inteira, página a página (${pageLabel()}) ou caderno cruzado já na ordem de dobra.`+' Com sangria e marcas para a gráfica refilar. Imagens em alta.', el('div',{style:{display:'grid',gap:'8px'}}, (()=>{ const f=F('Destino',dest); f.style.padding='0'; return f; })(), el('div',{class:'row2',style:{padding:0}}, F('Sangria',bleed), F('Resolução',dpi)), el('div',{class:'row2',style:{padding:0}}, corF, tacF), pagF, creepF, mapa, el('label',{class:'chk',style:{padding:0}},marks,'Marcas de corte, dobra e informações da página')), el('button',{class:'btn pri',onclick:()=>run('print')},'Gerar PDF para gráfica'),'main'),
       ecard('PDF digital','Para mandar no WhatsApp, e-mail ou site. Sem sangria nem marcas, arquivo leve.', null, el('button',{class:'btn',onclick:()=>run('digital')},'Gerar PDF digital')),
       ecard('PNG','Um .zip com uma imagem por lâmina, fundo sólido, ideal para redes sociais.', null, el('button',{class:'btn',onclick:()=>run('png')},'Gerar PNG')),
       ecard('JPEG','Um .zip com uma imagem por lâmina, mais leve que o PNG para web e status.', null, el('button',{class:'btn',onclick:()=>run('jpeg')},'Gerar JPEG')),
