@@ -1,3 +1,5 @@
 # Fotos dos produtos da Soldamaq pelo código (Tabloide Soldamaq no Fluxo do Time).
 # O site busca no sistema deles e entrega pelo próprio domínio, sem bloqueio de CORS.
 /sankhya-img/*  https://apisankhya.soldamaq.com.br/api/v1/img/:splat  200
+# Dados dos produtos (descrição, código, marca, tags) para o Avulsos Soldamaq.
+/sankhya-api/*  https://apisankhya.soldamaq.com.br/api/v1/:splat  200

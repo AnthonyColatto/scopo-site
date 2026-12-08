@@ -283,6 +283,23 @@ pre.code-blk{background:var(--ui-bg);border:1px solid var(--ui-line);border-radi
 .dsel.sel{outline:1.5px dashed #2f8cff;outline-offset:2px}
 .doff{cursor:grab}
 .dd-add{cursor:pointer}
+/* várias peças selecionadas */
+.thumb.dd-th{position:relative}
+.dd-th .tck{position:absolute;left:9px;top:9px;width:18px;height:18px;border-radius:5px;border:1.5px solid #ffffffd0;background:#000a;display:flex;align-items:center;justify-content:center;color:#fff;font:800 11px/1 var(--f-ui);opacity:0;transition:opacity .12s;z-index:2;cursor:pointer}
+.dd-th:hover .tck,.thumbs.picking .tck{opacity:1}
+.dd-th.msel{border-color:#2f8cff;background:#2f8cff1c}
+.dd-th.msel .tck{background:#2f8cff;border-color:#2f8cff}
+.dd-mbar{position:sticky;top:0;z-index:3;flex:none;background:var(--ui-panel);display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 12px 2px;font-size:12px;min-height:30px}
+.dd-mbar b{font-weight:600}
+.dd-grp{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dd-grp button{border:0;background:none;color:var(--ui-mute);font:inherit;padding:0;cursor:pointer}
+.dd-grp button:hover{color:var(--ui-accent)}
+/* AVULSOS SOLDAMAQ: mesma tela dos desdobres, sem o tabloide */
+#app:not(.av) .av-only{display:none!important}
+#app.av .modesw,#app.av .tb-only{display:none!important}
+.av-raw{max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;word-break:break-all}
+.av-st{font-size:11px;font-weight:600;white-space:nowrap}
+.av-st.ok{color:#5fd07f}.av-st.no{color:var(--ui-mute)}.av-st.er{color:#ff8a7f}
 
 @media (max-width:1000px){
   body{overflow:auto}
@@ -301,7 +318,7 @@ pre.code-blk{background:var(--ui-bg);border:1px solid var(--ui-line);border-radi
 
 <div id="app">
   <div class="top">
-    <div class="brandmark"><i></i>Tabloide <small>Soldamaq · FLUXO</small></div>
+    <div class="brandmark"><i></i><span id="bm-t">Tabloide</span> <small>Soldamaq · FLUXO</small></div>
     <input class="pname" id="pname" aria-label="Nome do projeto">
     <div class="seg modesw" id="modesw" role="tablist"><button data-m="tab" class="on">Tabloide</button><button data-m="dd">Desdobres</button></div>
     <div class="sep"></div>
@@ -309,6 +326,11 @@ pre.code-blk{background:var(--ui-bg);border:1px solid var(--ui-line);border-radi
     <button class="btn tb-only" id="b-import" title="Importar planilha (.xlsx / .csv)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>Planilha</button>
     <button class="btn tb-only" id="b-imgs" title="Carregar imagens em lote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/></svg>Imagens em lote</button>
     <button class="btn tb-only" id="b-api" title="Puxar a foto de cada produto pelo código no sistema da Soldamaq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14a8 8 0 0 1 14.9-4M20 10a8 8 0 0 1-14.9 4"/><path d="M19 4v6h-6M5 20v-6h6"/></svg>Fotos do sistema</button>
+    <button class="btn ghost av-only" id="av-new" title="Começar um pedido novo de avulsos">Novo</button>
+    <button class="btn av-only" id="av-cat" title="Cadastro dos produtos avulsos: descrição, código, tags, preço e foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Produtos</button>
+    <button class="btn av-only" id="av-sheet" title="Cadastrar produtos por planilha (.xlsx / .csv)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>Planilha</button>
+    <button class="btn av-only" id="av-imgs" title="Fotos em lote: o código no nome do arquivo liga a foto ao produto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/></svg>Imagens em lote</button>
+    <button class="btn av-only" id="av-api" title="Puxar descrição, código, marca, tags e foto pelo código no Sankhya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14a8 8 0 0 1 14.9-4M20 10a8 8 0 0 1-14.9 4"/><path d="M19 4v6h-6M5 20v-6h6"/></svg>Sankhya</button>
     <div class="sep"></div>
     <button class="btn ghost tb-only" id="b-addprod" title="Novo produto no primeiro bloco livre">+ Produto</button>
     <button class="btn ghost tb-only" id="b-addshape" title="Bloco de cor (shape) na grade">+ Bloco</button>
@@ -402,6 +424,10 @@ function computeSpreads(){ PW=(P.size&&P.size.w)||210; PH=(P.size&&P.size.h)||29
 function setPageCount(n){ n=Math.max(1,Math.min(64,n|0)); while(P.pages.length<n) P.pages.push(blankPage(P.pages.length+1)); let moved=0; while(P.pages.length>n){ const pg=P.pages.pop(); moved+=pg.items.length; P.tray.push(...pg.items); } computeSpreads(); P.layers=P.layers.filter(l=>l.spread<SPREADS.length); return moved; }
 const $ = s => document.querySelector(s);
 const el = (tag, attrs={}, ...kids) => { const e=document.createElement(tag); for(const k in attrs){ const v=attrs[k]; if(k==='style'&&typeof v==='object') Object.assign(e.style,v); else if(k.startsWith('on')) e.addEventListener(k.slice(2),v); else if(k==='html') e.innerHTML=v; else if(v!==false&&v!=null) e.setAttribute(k,v===true?'':v);} for(const c of kids.flat()){ if(c==null||c===false) continue; e.append(c.nodeType?c:document.createTextNode(c)); } return e; };
+// ?avulsos = área Avulsos Soldamaq: só as peças (desdobres), com cadastro próprio e projeto separado do tabloide
+const AV = /(?:^|[?&])avulsos\b/.test(location.search);
+const LSK = AV ? 'soldamaq-avulsos' : 'soldamaq-tabloide';
+const tbw = (tab, av) => AV ? av : tab;
 const uid = () => Math.random().toString(36).slice(2,9);
 const clone = o => JSON.parse(JSON.stringify(o));
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1807,7 +1833,7 @@ function openBatch(){
 }
 // logos em lote pelo código: 34543.png (ou "34543 dewalt.png") vira o logo do produto com esse código
 async function runLogoCodes(files){
-  const all=[]; P.pages.forEach(pg=>pg.items.forEach(i=>i.type==='product'&&all.push(i))); P.tray.forEach(i=>all.push(i));
+  const all=[]; P.pages.forEach(pg=>pg.items.forEach(i=>i.type==='product'&&all.push(i))); P.tray.forEach(i=>all.push(i)); (P.cat||[]).forEach(i=>all.push(i));
   const t=toast(`Logos 0/${files.length}…`,0); let hit=0, k=0; const sem=[];
   for(const f of files){
     k++; t.firstChild.textContent=`Logos ${k}/${files.length}…`;
@@ -2308,13 +2334,13 @@ function projectJSON(){ const used=new Set(); const scan=(o,top)=>{ if(!o||typeo
       for(const k in (P.cropSrc||{})) if(!cp[k]&&used.has(k)&&ASSETS[P.cropSrc[k].src]){ cp[k]=P.cropSrc[k]; used.add(cp[k].src); mudou=true; }
       for(const k in (P.cutSrc||{})) if(!cs[k]&&used.has(k)&&ASSETS[P.cutSrc[k]]){ cs[k]=P.cutSrc[k]; used.add(cs[k]); mudou=true; } }
     proj=Object.assign({},P); if(P.cutSrc) proj.cutSrc=cs; if(P.cropSrc) proj.cropSrc=cp; }
-  const a={}; used.forEach(k=>a[k]=ASSETS[k]); return JSON.stringify({app:'tabloide-soldamaq',v:1,savedAt:new Date().toISOString(),project:proj,assets:a}); }
+  const a={}; used.forEach(k=>a[k]=ASSETS[k]); return JSON.stringify({app:AV?'avulsos-soldamaq':'tabloide-soldamaq',v:1,savedAt:new Date().toISOString(),project:proj,assets:a}); }
 $('#b-save').onclick=()=>{
-  try{ localStorage.setItem('soldamaq-tabloide', projectJSON()); const t=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); toast(`Projeto salvo às <b>${t}</b>. Nesta prévia fica no navegador; na plataforma grava direto no FLUXO.`); }
+  try{ localStorage.setItem(LSK, projectJSON()); const t=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); toast(`Projeto salvo às <b>${t}</b>. Nesta prévia fica no navegador; na plataforma grava direto no FLUXO.`); }
   catch(e){ toast('O navegador não deixou salvar aqui (imagens muito pesadas ou janela anônima). Use Exportar › Projeto .json.'); }
 };
-function openSaved(){ try{ const raw=localStorage.getItem('soldamaq-tabloide'); if(!raw) return false; loadJSON(raw); return true; }catch(e){ return false; } }
-function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); try{ marcasDoProjeto(); }catch(e){}
+function openSaved(){ try{ const raw=localStorage.getItem(LSK); if(!raw) return false; loadJSON(raw); return true; }catch(e){ return false; } }
+function loadJSON(raw){ const o=JSON.parse(raw); P=o.project; P.brands=P.brands||{}; P.fonts=P.fonts||[]; P.cat=P.cat||[]; ddEnsure(); instEnsure(); DD.cur=null; DD.sel=null; DD.multi.clear(); ASSETS=Object.assign({},IMGS,o.assets||{}); P.fonts.forEach(registerFont); computeSpreads(); ui.sel=null; ui.spread=0; footerFit(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); try{ marcasDoProjeto(); }catch(e){}
   const pes=pesadas().length; if(pes) setTimeout(()=>toast(`Este projeto tem <b>${pes}</b> imagem(ns) muito pesada(s) e o editor pode ficar lento. Em Padrão do tabloide, clique em <b>Aliviar imagens pesadas</b> (reduz para 300 dpi do tamanho de uso).`,12000),1500); }
 
 /* =====================================================================
@@ -2664,8 +2690,8 @@ const slugify=s=>norm(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'tablo
 /* =====================================================================
    UI · modal, toast, atalhos, zoom
    ===================================================================== */
-function modal(title, body){
-  const bg=el('div',{class:'modal-bg'}); const close=()=>bg.remove();
+function modal(title, body, onClose){
+  const bg=el('div',{class:'modal-bg'}); const close=()=>{ if(!bg.isConnected) return; bg.remove(); if(onClose) onClose(); };
   bg.append(el('div',{class:'modal',role:'dialog','aria-label':title}, el('header',{},el('h3',{},title),el('button',{class:'btn',onclick:close},'Fechar')), el('div',{class:'body'},body)));
   bg.addEventListener('pointerdown',e=>{ if(e.target===bg) close(); });
   document.body.append(bg); return {close};
@@ -2774,7 +2800,7 @@ function marcaNaBiblioteca(k){ if(MARCAS[k]) return k; return Object.keys(MARCAS
 // marca do tabloide sem logo + logo na biblioteca = entra sozinho (não troca logo que o projeto já tem)
 function marcasAplicar(){ let n=0; P.brands=P.brands||{}; for(const [k] of brandsInUse()){ if(logoOf({brand:k})) continue; const hit=marcaNaBiblioteca(k); if(!hit) continue; P.brands[k]=addAsset(MARCAS[hit]); n++; } return n; }
 marcasLer();
-function brandsInUse(){ const m=new Map(); allProducts().concat(P.tray.map(it=>({it}))).forEach(({it})=>{ if(!it.brand) return; const k=bkey(it.brand); if(!m.has(k)) m.set(k,{name:it.brand.trim(),n:0}); m.get(k).n++; }); return [...m.entries()].sort((a,b)=>b[1].n-a[1].n); }
+function brandsInUse(){ const m=new Map(); allProducts().concat(P.tray.map(it=>({it})), (P.cat||[]).map(it=>({it}))).forEach(({it})=>{ if(!it.brand) return; const k=bkey(it.brand); if(!m.has(k)) m.set(k,{name:it.brand.trim(),n:0}); m.get(k).n++; }); return [...m.entries()].sort((a,b)=>b[1].n-a[1].n); }
 async function uploadBrands(files){ let n=0; const used=brandsInUse().map(([k])=>k); const miss=[];
   for(const f of files){ const k=bkey(f.name.replace(/\.[^.]+$/,'')); if(!k) continue; const id=await logoFile(f); P.brands[k]=id; n++; if(!used.some(u=>u===k||u.startsWith(k)||k.startsWith(u))) miss.push(f.name); }
   marcasDoProjeto(); changed({insp:true,now:true}); toast(`<b>${n}</b> logo(s) carregado(s)${miss.length?` · sem produto com essa marca: ${esc(miss.slice(0,3).join(', '))}${miss.length>3?'…':''}`:''}`); }
@@ -2805,13 +2831,14 @@ function openBrands(){
    ===================================================================== */
 const FMTS = {
   a4:    { label:'Cartaz A4',     unit:'mm', w:210,  h:297,  max:6,  print:true },
+  a5:    { label:'Cartaz A5',     unit:'mm', w:148,  h:210,  max:4,  print:true },
   a3:    { label:'Cartaz A3',     unit:'mm', w:297,  h:420,  max:8,  print:true },
   custom:{ label:'Personalizado', unit:'mm', w:500,  h:700,  max:12, print:true },
   story: { label:'Story',         unit:'px', w:1080, h:1920, max:6,  print:false },
   feed:  { label:'Feed',          unit:'px', w:1080, h:1350, max:6,  print:false },
   faixa: { label:'Faixa 4×1',     unit:'mm', w:4000, h:1000, max:5,  print:true, slot:true },
 };
-const DD = { cur:null, sel:null, zoom:1, fit:true, drag:null };
+const DD = { cur:null, sel:null, zoom:1, fit:true, drag:null, multi:new Set(), anchor:null };
 function ddEnsure(){ P.dd = P.dd || {}; P.dd.pieces = P.dd.pieces || []; P.dd.styles = P.dd.styles || []; if(P.dd.logo===undefined) P.dd.logo=null; }
 const ddCur = () => P.dd.pieces.find(p=>p.id===DD.cur) || null;
 function dsz(p){ const k = 210/Math.min(p.w,p.h); return { W:p.w*k, H:p.h*k, k }; }
@@ -2838,7 +2865,7 @@ function newPiece(fmt, o={}){
 function offerOf(it){ return { id:'o'+uid(), ref:it.id, snap:clone(it), ov:{} }; }
 
 /* ---------- produto vivo, snapshot e ajustes ---------- */
-function ddFindProd(ref){ for(let pi=0;pi<P.pages.length;pi++){ const it=P.pages[pi].items.find(i=>i.id===ref); if(it) return {it,pi}; } const t=P.tray.find(i=>i.id===ref); return t?{it:t,pi:-1}:null; }
+function ddFindProd(ref){ for(let pi=0;pi<P.pages.length;pi++){ const it=P.pages[pi].items.find(i=>i.id===ref); if(it) return {it,pi}; } const c=(P.cat||[]).find(i=>i.id===ref); if(c) return {it:c,pi:-2}; const t=P.tray.find(i=>i.id===ref); return t?{it:t,pi:-1}:null; }
 function ddBase(o){ const f=ddFindProd(o.ref); if(f) o.snap=clone(f.it); return { live:f, base:o.snap||prod({}) }; }
 function ddItem(p,o,cell){
   const {base}=ddBase(o); const it=clone(base); const L=p.look.card;
@@ -2945,9 +2972,9 @@ function renderPiece(p, opts={}){
     const sel=edit&&DD.sel&&DD.sel.kind==='offer'&&DD.sel.i===i;
     const wrap=el('div',{class:'it doff'+(sel?' sel':''),style:at(c,{zIndex:10,borderRadius:L.card.radius*MM+'px',overflow:'hidden'})}); wrap.dataset.oi=i;
     wrap.append(renderProduct(it,w,h,edit?'edit':'export'));
-    if(edit && !ddFindProd(o.ref)) wrap.append(el('div',{class:'dd-unlink',title:'O produto saiu do tabloide: a peça usa a última versão guardada'},'fora do tabloide'));
+    if(edit && !ddFindProd(o.ref)) wrap.append(el('div',{class:'dd-unlink',title:tbw('O produto saiu do tabloide','O produto saiu do cadastro')+': a peça usa a última versão guardada'},tbw('fora do tabloide','fora do cadastro')));
     root.append(wrap); });
-  if(edit && !p.offers.length){ const a=R.area; root.append(el('div',{class:'cell-ph dd-add',style:at(a,{fontSize:'15px',flexDirection:'column',gap:'8px'})}, el('b',{},'+ Escolher ofertas do tabloide'))); }
+  if(edit && !p.offers.length){ const a=R.area; root.append(el('div',{class:'cell-ph dd-add',style:at(a,{fontSize:'15px',flexDirection:'column',gap:'8px'})}, el('b',{},tbw('+ Escolher ofertas do tabloide','+ Escolher produtos')))); }
   // selo
   if(L.selo.on){ const s=L.selo, sp=seloPos(p,R); const sel=edit&&DD.sel&&DD.sel.kind==='selo';
     const d=el('div',{class:'dsel'+(sel?' sel':''),style:at(sp,{transform:`rotate(${s.rot||0}deg)`,zIndex:35})});
@@ -2970,7 +2997,8 @@ function ddRenderStage(){
   const holder=$('#dholder'); holder.querySelectorAll('.spread,.dd-empty').forEach(n=>n.remove());
   const lab=$('#dlabels'); lab.innerHTML=''; const p=ddCur();
   if(!p){ holder.style.width='560px'; holder.style.height='320px';
-    holder.append(el('div',{class:'dd-empty'}, el('h3',{},'Desdobres do tabloide'), el('p',{},'Escolha ofertas do tabloide e gere cartaz, story, feed e faixa com o mesmo preço, a mesma foto e o visual da campanha. O que você ajustar aqui não mexe no tabloide.'), el('button',{class:'btn pri',onclick:()=>ddNewModal()},'+ Novo desdobre')));
+    if(AV) holder.append(el('div',{class:'dd-empty'}, el('h3',{},'Avulsos Soldamaq'), el('p',{},'Ofertas que não saem do tabloide: pedido da diretoria, do comprador, ação de loja. Cadastre os produtos por planilha, fotos em lote ou direto do Sankhya e gere cartaz A5, A4 e A3, story, feed e faixa no mesmo padrão dos desdobres.'), el('div',{class:'acts',style:{justifyContent:'center'}}, el('button',{class:'btn',onclick:()=>avCatalog()},avCat().length?`Produtos (${avCat().length})`:'Cadastrar produtos'), el('button',{class:'btn pri',onclick:()=>ddNewModal()},'+ Nova peça'))));
+    else holder.append(el('div',{class:'dd-empty'}, el('h3',{},'Desdobres do tabloide'), el('p',{},'Escolha ofertas do tabloide e gere cartaz, story, feed e faixa com o mesmo preço, a mesma foto e o visual da campanha. O que você ajustar aqui não mexe no tabloide.'), el('button',{class:'btn pri',onclick:()=>ddNewModal()},'+ Novo desdobre')));
     $('#z-val').textContent='—'; return; }
   const {W,H}=dsz(p); if(DD.fit) DD.zoom=ddFit(p);
   const sp=el('div',{class:'spread',id:'dstage',style:{transform:`scale(${DD.zoom})`}});
@@ -2983,15 +3011,27 @@ let ddThumbT;
 function ddRenderRail(now){
   clearTimeout(ddThumbT);
   const go=()=>{ const r=$('#drail'); r.innerHTML='';
-    r.append(el('h4',{},'Desdobres',el('span',{style:{textTransform:'none',letterSpacing:0}},String(P.dd.pieces.length))));
-    r.append(el('div',{class:'acts',style:{paddingTop:'2px'}}, el('button',{class:'btn pri sm',onclick:()=>ddNewModal()},'+ Novo desdobre')));
-    const list=el('div',{class:'thumbs'});
+    if(AV) r.append(avRailBox());
+    r.append(el('h4',{},tbw('Desdobres','Peças'),el('span',{style:{textTransform:'none',letterSpacing:0}},String(P.dd.pieces.length))));
+    r.append(el('div',{class:'acts',style:{paddingTop:'2px'}}, el('button',{class:'btn pri sm',onclick:()=>ddNewModal()},tbw('+ Novo desdobre','+ Nova peça'))));
+    for(const id of [...DD.multi]) if(!P.dd.pieces.some(p=>p.id===id)) DD.multi.delete(id);
+    const order=Object.keys(FMTS).flatMap(f=>P.dd.pieces.filter(p=>p.fmt===f));
+    const nSel=DD.multi.size;
+    if(nSel) r.append(el('div',{class:'dd-mbar'}, el('b',{},`${nSel} selecionada${nSel>1?'s':''}`), el('div',{style:{flex:1}}),
+      el('button',{class:'btn sm',style:{color:'#ff8a7f'},title:'Excluir as peças selecionadas (Del)',onclick:()=>ddDelMulti()},'Excluir'),
+      el('button',{class:'btn sm ghost',onclick:()=>ddExport()},'Exportar'),
+      el('button',{class:'btn sm ghost',title:'Soltar a seleção (Esc)',onclick:()=>{ DD.multi.clear(); ddRenderRail(true); }},'Limpar')));
+    else if(order.length>1) r.append(el('div',{class:'dd-mbar'}, el('span',{style:{color:'var(--ui-mute)',fontSize:'11px'}},'Ctrl+clique seleciona várias'), el('div',{style:{flex:1}}),
+      el('button',{class:'btn sm ghost',onclick:()=>{ order.forEach(p=>DD.multi.add(p.id)); ddRenderRail(true); }},'Selecionar todas')));
+    const list=el('div',{class:'thumbs'+(nSel?' picking':'')});
     Object.keys(FMTS).forEach(f=>{ const ps=P.dd.pieces.filter(p=>p.fmt===f); if(!ps.length) return;
-      list.append(el('div',{class:'dd-grp'},FMTS[f].label+` · ${ps.length}`));
-      ps.forEach(p=>{ const {W,H}=dsz(p); const tw=Math.min(150, 150*W/Math.max(W,H*0.9)); const sc=tw/(W*MM);
-        const b=el('button',{class:'thumb'+(p.id===DD.cur?' on':''),onclick:()=>{ DD.cur=p.id; DD.sel=null; DD.fit=true; ddRenderAll(); }});
+      const tudo=ps.every(p=>DD.multi.has(p.id));
+      list.append(el('div',{class:'dd-grp'}, el('span',{},FMTS[f].label+` · ${ps.length}`), el('button',{title:tudo?'Tirar da seleção as peças deste formato':'Selecionar todas as peças deste formato',onclick:()=>{ ps.forEach(p=>tudo?DD.multi.delete(p.id):DD.multi.add(p.id)); ddRenderRail(true); }}, tudo?'desmarcar':'selecionar')));
+      ps.forEach(p=>{ const {W,H}=dsz(p); const tw=Math.min(150, 150*W/Math.max(W,H*0.9)); const sc=tw/(W*MM); const on=DD.multi.has(p.id);
+        const b=el('button',{class:'thumb dd-th'+(p.id===DD.cur?' on':'')+(on?' msel':''),onclick:e=>ddThumbClick(e,p,order)});
+        const ck=el('span',{class:'tck',title:on?'Tirar da seleção':'Selecionar',onclick:e=>{ e.stopPropagation(); on?DD.multi.delete(p.id):DD.multi.add(p.id); DD.anchor=p.id; ddRenderRail(true); }}, on?'✓':'');
         const t=el('div',{class:'tw',style:{width:W*MM*sc+'px',height:H*MM*sc+'px'}}); const rr=renderPiece(p,{mode:'thumb'}); rr.style.transform=`scale(${sc})`; rr.style.transformOrigin='0 0'; rr.style.position='absolute'; t.append(rr); setTimeout(()=>{fitCards(rr); fitTexts(rr);},0);
-        b.append(t, el('div',{class:'tl'}, el('b',{},p.name), el('span',{},`${p.offers.length} of.`))); list.append(b); }); });
+        b.append(ck, t, el('div',{class:'tl'}, el('b',{},p.name), el('span',{},`${p.offers.length} of.`))); list.append(b); }); });
     r.append(list);
     r.append(el('h4',{},'Logo da loja'));
     const lg=asset(P.dd.logo);
@@ -3001,12 +3041,23 @@ function ddRenderRail(now){
   };
   if(now) go(); else ddThumbT=setTimeout(go,350);
 }
+// clique na miniatura: abre · Ctrl/Cmd+clique marca/desmarca · Shift+clique marca o intervalo
+function ddThumbClick(e,p,order){
+  if(e.shiftKey){ const a0=DD.anchor||DD.cur; const a=order.findIndex(q=>q.id===a0), b=order.findIndex(q=>q.id===p.id);
+    if(a>=0&&b>=0){ const [i,j]=a<b?[a,b]:[b,a]; order.slice(i,j+1).forEach(q=>DD.multi.add(q.id)); ddRenderRail(true); return; } }
+  if(e.ctrlKey||e.metaKey){ if(!DD.multi.size && DD.cur && DD.cur!==p.id) DD.multi.add(DD.cur); DD.multi.has(p.id)?DD.multi.delete(p.id):DD.multi.add(p.id); DD.anchor=p.id; ddRenderRail(true); return; }
+  DD.multi.clear(); DD.anchor=p.id; DD.cur=p.id; DD.sel=null; DD.fit=true; ddRenderAll();
+}
+function ddDelMulti(){ const n=DD.multi.size; if(!n) return;
+  P.dd.pieces=P.dd.pieces.filter(p=>!DD.multi.has(p.id)); if(DD.multi.has(DD.cur)){ DD.cur=null; DD.sel=null; }
+  DD.multi.clear(); DD.anchor=null; ddRenderAll(); commit(true);
+  toast(`<b>${n}</b> peça${n>1?'s':''} excluída${n>1?'s':''}. <b>Ctrl+Z</b> desfaz.`,5000); }
 function ddRenderAll(){ ddEnsure(); if(DD.cur && !ddCur()) DD.cur=null; if(!DD.cur && P.dd.pieces.length) DD.cur=P.dd.pieces[0].id; ddRenderStage(); ddRenderInsp(); ddRenderRail(true); $('#pname').value=P.name; }
 function setMode(m){ ui.mode=m; $('#app').classList.toggle('mode-dd', m==='dd'); [...$('#modesw').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m)); if(m==='dd') ddRenderAll(); else { ui.fit=true; renderAll(); } }
 
 /* ---------- novo desdobre + escolher ofertas ---------- */
 function offerPicker(pre=[], max=0){
-  const all = allProducts().concat(P.tray.filter(i=>i.type==='product').map(it=>({it,pi:-1})));
+  const all = allProducts().concat(P.tray.filter(i=>i.type==='product').map(it=>({it,pi:-1})), (P.cat||[]).map(it=>({it,pi:-2})));
   const chosen = new Set(pre);
   const q=el('input',{class:'inp',placeholder:'Buscar por descrição, código ou marca',id:'dd-q'});
   const secs=[...new Set(all.map(({it,pi})=>pi>=0?sectionOf(it,P.pages[pi]):'').filter(Boolean))].sort();
@@ -3018,11 +3069,12 @@ function offerPicker(pre=[], max=0){
       const cb=el('input',{type:'checkbox'}); cb.checked=chosen.has(it.id);
       cb.onchange=()=>{ if(cb.checked){ if(max && chosen.size>=max){ cb.checked=false; toast(`Esta peça aceita até <b>${max}</b> ofertas.`); return; } chosen.add(it.id); } else chosen.delete(it.id); cnt.textContent=chosen.size; };
       const im=asset(it.img);
-      body.append(el('tr',{onclick:e=>{ if(e.target!==cb){ cb.checked=!cb.checked; cb.onchange(); } },style:{cursor:'pointer'}}, el('td',{},cb), el('td',{},el('div',{class:'dd-pth',style:{backgroundImage:im?`url(${im})`:'none'}})), el('td',{style:{whiteSpace:'normal',minWidth:'220px'}}, it.desc||'—', el('div',{style:{color:'var(--ui-mute)',fontSize:'11px'}},`${it.brand||''} ${it.code?'· '+it.code:''}`)), el('td',{},priceTxt(it)), el('td',{},pi>=0?`Lâm. ${pi+1}`:'bandeja'), el('td',{style:{color:'var(--ui-mute)'}}, pi>=0?sectionOf(it,P.pages[pi])||'':'')));
+      body.append(el('tr',{onclick:e=>{ if(e.target!==cb){ cb.checked=!cb.checked; cb.onchange(); } },style:{cursor:'pointer'}}, el('td',{},cb), el('td',{},el('div',{class:'dd-pth',style:{backgroundImage:im?`url(${im})`:'none'}})), el('td',{style:{whiteSpace:'normal',minWidth:'220px'}}, it.desc||'—', el('div',{style:{color:'var(--ui-mute)',fontSize:'11px'}},`${it.brand||''} ${it.code?'· '+it.code:''}`)), el('td',{},priceTxt(it)), el('td',{},pi>=0?`Lâm. ${pi+1}`:pi===-2?'avulso':'bandeja'), el('td',{style:{color:'var(--ui-mute)'}}, pi>=0?sectionOf(it,P.pages[pi])||'':'')));
     }); cnt.textContent=chosen.size; };
   q.oninput=draw; fs.onchange=draw; fp.onchange=draw; draw();
+  if(AV){ fs.style.display='none'; fp.style.display='none'; }
   const ui_=el('div',{}, el('div',{class:'acts',style:{padding:'0 0 8px'}}, el('div',{style:{flex:'1 1 220px'}},q), fs, fp, el('button',{class:'btn sm ghost',onclick:()=>{ body.querySelectorAll('input[type=checkbox]').forEach(c=>{ if(!c.checked){ c.checked=true; c.onchange(); } }); }},'Marcar visíveis'), el('button',{class:'btn sm ghost',onclick:()=>{ chosen.clear(); draw(); }},'Limpar')),
-    el('div',{class:'tbl-wrap',style:{maxHeight:'34vh'}}, el('table',{class:'t'}, el('thead',{},el('tr',{},el('th'),el('th'),el('th',{},'Oferta'),el('th',{},'Preço'),el('th',{},'Onde'),el('th',{},'Seção'))), body)),
+    el('div',{class:'tbl-wrap',style:{maxHeight:'34vh'}}, el('table',{class:'t'}, el('thead',{},el('tr',{},el('th'),el('th'),el('th',{},tbw('Oferta','Produto')),el('th',{},'Preço'),el('th',{},'Onde'),el('th',{},AV?'':'Seção'))), body)),
     el('p',{class:'fine',style:{marginTop:'6px'}}, cnt, ' oferta(s) escolhida(s)'));
   return { node:ui_, chosen:()=>[...chosen] };
 }
@@ -3039,9 +3091,9 @@ function ddNewModal(pre=[]){
   drawF();
   const per=el('select',{class:'inp',style:{width:'auto'}}, ...[1,2,3,4,5,6].map(n=>el('option',{value:n,selected:n===1},`${n} oferta${n>1?'s':''} por peça`)));
   const pk=offerPicker(pre);
-  const m=modal('Novo desdobre', el('div',{},
+  const m=modal(tbw('Novo desdobre','Nova peça'), el('div',{},
     el('p',{class:'fine',style:{marginTop:0}},'1. Formatos (pode marcar vários: gera o kit inteiro de uma vez)'), cards,
-    el('p',{class:'fine'},'2. Ofertas do tabloide'), pk.node,
+    el('p',{class:'fine'},tbw('2. Ofertas do tabloide','2. Produtos avulsos'), AV?el('button',{class:'btn sm ghost',style:{marginLeft:'8px'},onclick:()=>{ m.close(); avCatalog(); }},'Abrir o cadastro'):null), pk.node,
     el('div',{class:'acts',style:{padding:'4px 0 0',alignItems:'center'}}, el('span',{class:'fine',style:{margin:0}},'3. Distribuir:'), per, el('span',{class:'hint',style:{padding:0}},'Ex.: 12 ofertas com 1 por peça = 12 cartazes. Faixa aceita até 5.'), el('div',{style:{flex:1}}),
       el('button',{class:'btn pri',onclick:()=>{ const refs=pk.chosen(); if(!sel.size) return toast('Escolha pelo menos um formato.');
         const made=[];
@@ -3051,18 +3103,18 @@ function ddNewModal(pre=[]){
             if(g.length>=3 && f!=='faixa') p.look.layout='destaque';
             P.dd.pieces.push(p); made.push(p); }); }
         m.close(); DD.cur=made[0]?.id||DD.cur; DD.sel=null; DD.fit=true; if(ui.mode!=='dd') setMode('dd'); else ddRenderAll(); commit(true);
-        toast(`<b>${made.length}</b> peça(s) criada(s). Ajuste à vontade: o tabloide não muda.`);
+        toast(`<b>${made.length}</b> peça(s) criada(s). ${tbw('Ajuste à vontade: o tabloide não muda.','Ajuste à vontade: o cadastro não muda.')}`);
       }},'Criar peças'))));
   return m;
 }
 function ddPickInto(p){
   const max=FMTS[p.fmt].max; const pk=offerPicker(p.offers.map(o=>o.ref), max);
-  const m=modal(`Ofertas do ${p.name}`, el('div',{}, el('p',{class:'fine',style:{marginTop:0}},`Até ${max} ofertas neste formato. Desmarcar tira da peça; os ajustes das que ficam são mantidos.`), pk.node,
+  const m=modal(`Ofertas do ${p.name}`, el('div',{}, el('p',{class:'fine',style:{marginTop:0}},`Até ${max} ofertas neste formato. Desmarcar tira da peça; os ajustes das que ficam são mantidos.`, AV?el('button',{class:'btn sm ghost',style:{marginLeft:'8px'},onclick:()=>{ m.close(); avCatalog(); }},'Abrir o cadastro'):null), pk.node,
     el('div',{class:'acts',style:{padding:'6px 0 0',justifyContent:'flex-end'}}, el('button',{class:'btn pri',onclick:()=>{ const ids=pk.chosen(); const keep=p.offers.filter(o=>ids.includes(o.ref)); ids.forEach(id=>{ if(!keep.some(o=>o.ref===id)){ const f=ddFindProd(id); if(f) keep.push(offerOf(f.it)); } }); p.offers=keep; m.close(); DD.sel=null; changed({insp:true,now:true}); }},'Aplicar'))));
 }
 
 /* ---------- inspetor ---------- */
-function ddRenderInsp(){ const box=$('#dinsp'); box.innerHTML=''; const p=ddCur(); if(!p){ box.append(el('div',{class:'hint',style:{paddingTop:'14px'}},'Crie um desdobre para começar.')); return; }
+function ddRenderInsp(){ const box=$('#dinsp'); box.innerHTML=''; const p=ddCur(); if(!p){ box.append(el('div',{class:'hint',style:{paddingTop:'14px'}},tbw('Crie um desdobre para começar.','Crie uma peça para começar.'))); return; }
   const s=DD.sel;
   if(s&&s.kind==='offer'&&p.offers[s.i]) return ddInspOffer(box,p,p.offers[s.i],s.i);
   if(s&&s.kind==='layer'){ const l=p.layers.find(x=>x.id===s.id); if(l) return ddInspLayer(box,p,l); }
@@ -3072,11 +3124,11 @@ function ddRenderInsp(){ const box=$('#dinsp'); box.innerHTML=''; const p=ddCur(
 function realSpec(p, partH, partW){ const {k}=dsz(p); const w=(partW??dsz(p).W)/k, h=partH/k; return p.unit==='px' ? `${Math.round(w)} × ${Math.round(h)} px` : dims(w+6,h+6)+' (com 3 mm de sangria)'; }
 function ddInspPiece(box,p){
   const L=p.look, F0=FMTS[p.fmt]; const {W:DW,H:DH}=dsz(p);
-  box.append(el('div',{class:'kind'},el('b',{style:{background:'#ff7a1a'}}),`Desdobre · ${F0.label} · ${dimTxt(p)}`));
+  box.append(el('div',{class:'kind'},el('b',{style:{background:'#ff7a1a'}}),`${tbw('Desdobre','Peça avulsa')} · ${F0.label} · ${dimTxt(p)}`));
   const size=el('div',{class:'sec'}, H('Peça'), F('Nome', txt(p,'name')),
     F('Formato', sel(p,'fmt',Object.entries(FMTS).map(([k,f])=>[k,f.label]))));
   size.querySelector('select').addEventListener('change',()=>{ const f=FMTS[p.fmt]; p.unit=f.unit; p.w=f.w; p.h=f.h; const nl=defLook(p.fmt); ['head','foot','slot','pad','gap'].forEach(k=>{ if(k==='head'||k==='foot'||k==='slot') p.look[k]=Object.assign({},nl[k],{title:p.look[k]?.title??nl[k].title}); else p.look[k]=nl[k]; }); p.look.selo.x=null; if(p.offers.length>f.max) p.offers=p.offers.slice(0,f.max); DD.fit=true; changed({insp:true,now:true}); });
-  if(p.fmt!=='a4' && p.fmt!=='a3' && p.fmt!=='story'){ const u=p.unit; size.append(el('div',{class:'row2'}, F(`Largura (${u})`, numIn(p,'w',{step:1,min:10})), F(`Altura (${u})`, numIn(p,'h',{step:1,min:10})))); }
+  if(!['a4','a5','a3','story'].includes(p.fmt)){ const u=p.unit; size.append(el('div',{class:'row2'}, F(`Largura (${u})`, numIn(p,'w',{step:1,min:10})), F(`Altura (${u})`, numIn(p,'h',{step:1,min:10})))); }
   size.append(el('div',{class:'acts',style:{paddingTop:0}},
     F0.print?el('button',{class:'btn sm ghost',onclick:()=>{ [p.w,p.h]=[p.h,p.w]; p.look.selo.x=null; DD.fit=true; changed({insp:true,now:true}); }},'Girar (retrato/paisagem)'):null,
     p.fmt==='feed'?el('button',{class:'btn sm ghost',onclick:()=>{ p.h=p.h===1350?1080:1350; DD.fit=true; changed({insp:true,now:true}); }},p.h===1350?'Mudar para 1:1':'Mudar para 4:5'):null));
@@ -3086,10 +3138,10 @@ function ddInspPiece(box,p){
   const of=el('div',{class:'sec'}, H(`Ofertas (${p.offers.length}/${F0.max})`));
   p.offers.forEach((o,i)=>{ const b=ddBase(o); const it=b.base; const n=Object.keys(o.ov).filter(k=>k!=='style'||Object.keys(o.ov.style||{}).length).length;
     of.append(el('div',{class:'dd-orow'}, el('div',{class:'dd-pth',style:{backgroundImage:asset(o.ov.img||it.img)?`url(${asset(o.ov.img||it.img)})`:'none'}}),
-      el('button',{class:'dd-oname',onclick:()=>{ DD.sel={kind:'offer',i}; ddRenderStage(); ddRenderInsp(); }}, el('span',{},it.desc||'—'), el('small',{}, `${b.live?'vinculada':'fora do tabloide'}${n?` · ${n} ajuste(s)`:''} · ${priceTxt(Object.assign({},it,o.ov))}`)),
+      el('button',{class:'dd-oname',onclick:()=>{ DD.sel={kind:'offer',i}; ddRenderStage(); ddRenderInsp(); }}, el('span',{},it.desc||'—'), el('small',{}, `${b.live?'vinculada':tbw('fora do tabloide','fora do cadastro')}${n?` · ${n} ajuste(s)`:''} · ${priceTxt(Object.assign({},it,o.ov))}`)),
       el('button',{class:'x',title:'Subir',onclick:()=>{ if(i>0){ [p.offers[i-1],p.offers[i]]=[p.offers[i],p.offers[i-1]]; changed({insp:true,now:true}); } }},'↑'),
       el('button',{class:'x',title:'Remover da peça',onclick:()=>{ p.offers.splice(i,1); changed({insp:true,now:true}); }},'×'))); });
-  of.append(el('div',{class:'acts'}, el('button',{class:'btn sm pri',onclick:()=>ddPickInto(p)},'+ Ofertas do tabloide')));
+  of.append(el('div',{class:'acts'}, el('button',{class:'btn sm pri',onclick:()=>ddPickInto(p)},tbw('+ Ofertas do tabloide','+ Produtos'))));
   of.append(F('Arranjo', seg(L,'layout',[['auto','Grade'],['destaque','1 em destaque'],['lista','Lista']],()=>ddRenderInsp())));
   of.append(el('div',{class:'row3'}, F('Colunas (0 = auto)', numIn(L,'cols',{step:1,min:0,max:6})), F('Margem', numIn(L,'pad',{step:1,min:0})), F('Espaço', numIn(L,'gap',{step:.5,min:0}))));
   box.append(of);
@@ -3134,23 +3186,24 @@ function ddInspPiece(box,p){
     el('div',{class:'acts',style:{paddingTop:0}},
       p.offers.length>1?el('button',{class:'btn sm',title:'Separa em uma peça para cada oferta, com o mesmo visual',onclick:()=>{ const idx=P.dd.pieces.indexOf(p); const parts=p.offers.map(o=>{ const q=clone(p); q.id='d'+uid(); q.offers=[o]; q.look.layout='auto'; q.name=`${FMTS[p.fmt].label} · ${(o.snap.desc||'').slice(0,28)}`; return q; }); P.dd.pieces.splice(idx,1,...parts); DD.cur=parts[0].id; changed({insp:true,now:true}); ddRenderRail(true); toast(`${parts.length} peças, uma por oferta`); }},'Uma peça por oferta'):null,
       el('button',{class:'btn sm',onclick:()=>{ const q=clone(p); q.id='d'+uid(); q.name=p.name+' (cópia)'; q.offers.forEach(o=>o.id='o'+uid()); q.layers.forEach(l=>l.id='l'+uid()); P.dd.pieces.splice(P.dd.pieces.indexOf(p)+1,0,q); DD.cur=q.id; changed({insp:true,now:true}); ddRenderRail(true); }},'Duplicar peça'),
-      el('button',{class:'btn sm',style:{color:'#ff8a7f'},onclick:()=>{ P.dd.pieces=P.dd.pieces.filter(q=>q!==p); DD.cur=null; DD.sel=null; ddRenderAll(); commit(true); }},'Excluir peça'))));
+      el('button',{class:'btn sm',style:{color:'#ff8a7f'},onclick:()=>{ P.dd.pieces=P.dd.pieces.filter(q=>q!==p); DD.multi.delete(p.id); DD.cur=null; DD.sel=null; ddRenderAll(); commit(true); }},'Excluir peça'))));
 }
 function ddApplyLook(q, look){ const keep={x:q.look.selo.x,y:q.look.selo.y}; q.look=clone(look); if(q.look.selo){ q.look.selo.x=keep.x; q.look.selo.y=keep.y; } }
 function ddInspOffer(box,p,o,i){
   const b=ddBase(o); const base=b.base; const px=ovProxy(p,o), pst=ovProxy(p,o,'style');
   box.append(el('div',{class:'kind'},el('b'),`Oferta ${i+1} de ${p.offers.length} · ${p.name}`));
-  const link=el('div',{class:'sec'}, H('Vínculo com o tabloide'),
-    el('div',{class:'hint'}, b.live ? `Vinculada ao produto da ${b.live.pi>=0?'lâmina '+(b.live.pi+1):'bandeja'}. Preço, foto e textos acompanham o tabloide, menos o que você ajustar aqui.` : 'O produto saiu do tabloide. A peça usa a última versão guardada.'));
+  const link=el('div',{class:'sec'}, H(tbw('Vínculo com o tabloide','Vínculo com o cadastro')),
+    el('div',{class:'hint'}, b.live ? (b.live.pi===-2 ? 'Vinculada ao produto do cadastro de avulsos. Preço, foto e textos acompanham o cadastro, menos o que você ajustar aqui.' : `Vinculada ao produto da ${b.live.pi>=0?'lâmina '+(b.live.pi+1):'bandeja'}. Preço, foto e textos acompanham o tabloide, menos o que você ajustar aqui.`) : tbw('O produto saiu do tabloide. A peça usa a última versão guardada.','O produto saiu do cadastro. A peça usa a última versão guardada.')));
   const keys=Object.keys(o.ov).filter(k=>k!=='style'||Object.keys(o.ov.style||{}).length);
-  if(keys.length){ link.append(el('div',{class:'acts',style:{paddingTop:0}}, ...keys.map(k=>el('button',{class:'btn sm ghost',title:'Voltar ao valor do tabloide',onclick:()=>{ delete o.ov[k]; changed({insp:true,now:true}); }},`${OV_LABEL[k]||k} ×`)), el('button',{class:'btn sm',onclick:()=>{ o.ov={}; changed({insp:true,now:true}); }},'Restaurar tudo do tabloide'))); link.append(el('div',{class:'hint'},'Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao tabloide.')); }
-  if(b.live) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{ setMode('tab'); if(b.live.pi>=0){ ui.spread=spreadOf(b.live.pi); ui.sel={id:o.ref}; } renderAll(); }},'Abrir no tabloide')));
+  if(keys.length){ link.append(el('div',{class:'acts',style:{paddingTop:0}}, ...keys.map(k=>el('button',{class:'btn sm ghost',title:tbw('Voltar ao valor do tabloide','Voltar ao valor do cadastro'),onclick:()=>{ delete o.ov[k]; changed({insp:true,now:true}); }},`${OV_LABEL[k]||k} ×`)), el('button',{class:'btn sm',onclick:()=>{ o.ov={}; changed({insp:true,now:true}); }},tbw('Restaurar tudo do tabloide','Restaurar tudo do cadastro')))); link.append(el('div',{class:'hint'},tbw('Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao tabloide.','Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao cadastro.'))); }
+  if(b.live && b.live.pi===-2) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',title:'Muda o produto em todas as peças que usam ele',onclick:()=>avEdit(b.live.it)},'Editar no cadastro')));
+  else if(b.live) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{ setMode('tab'); if(b.live.pi>=0){ ui.spread=spreadOf(b.live.pi); ui.sel={id:o.ref}; } renderAll(); }},'Abrir no tabloide')));
   box.append(link);
   box.append(el('div',{class:'sec'}, H('Texto só nesta peça'),
     F('Descrição · Enter quebra a linha', txt(px,'desc',{area:true,rows:3})), F('Tags · uma por linha', txt(px,'tags',{area:true,rows:2})),
     el('div',{class:'row2'}, F('Código', txt(px,'code')), F('Observação', txt(px,'note')))));
   const pr=el('div',{class:'sec'}, H('Preço só nesta peça'));
-  if(base.variants&&base.variants.length) pr.append(el('div',{class:'hint'},`${base.variants.length} variações: os preços vêm do tabloide.`));
+  if(base.variants&&base.variants.length) pr.append(el('div',{class:'hint'},`${base.variants.length} variações: os preços vêm do ${tbw('tabloide','cadastro')}.`));
   else { pr.append(el('div',{class:'fld'}, seg(px,'mode',[['parc','Parcelado'],['avista','À vista'],['none','Sem preço']],()=>ddRenderInsp())));
     if(px.mode!=='none') pr.append(F('Preço de (riscado)', money(px,'de','opcional')));
     if(px.mode==='parc') pr.append(el('div',{class:'row3'}, F('Vezes', numIn(px,'x',{min:1,step:1})), F('Parcela', money(px,'parc')), F('Total', money(px,'total'))));
@@ -3227,7 +3280,9 @@ function ddKey(e){
   const mod=e.ctrlKey||e.metaKey; const p=ddCur();
   if(mod&&e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
   if(mod&&e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
-  if(e.key==='Escape'){ DD.sel=null; ddRenderStage(); ddRenderInsp(); return; }
+  if(e.key==='Escape'){ DD.sel=null; DD.multi.clear(); ddRenderStage(); ddRenderInsp(); ddRenderRail(true); return; }
+  if(mod&&e.key.toLowerCase()==='a'){ e.preventDefault(); P.dd.pieces.forEach(q=>DD.multi.add(q.id)); ddRenderRail(true); return; }
+  if((e.key==='Delete'||e.key==='Backspace') && DD.multi.size && !DD.sel){ e.preventDefault(); ddDelMulti(); return; }
   if(!p||!DD.sel) return; const s=DD.sel;
   if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); if(s.kind==='layer') p.layers=p.layers.filter(l=>l.id!==s.id); if(s.kind==='offer') p.offers.splice(s.i,1); if(s.kind==='selo') p.look.selo.on=false; DD.sel=null; changed({insp:true,now:true}); return; }
   const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}; const dv=dirs[e.key]; if(!dv) return; e.preventDefault(); const st=e.shiftKey?5:0.5;
@@ -3250,12 +3305,13 @@ async function renderPieceCanvas(p,{bleed=0, dpi=300}={}){
   host.innerHTML=''; cv._lim=lim; return cv;
 }
 function ddExport(){
-  const p=ddCur(); if(!p) return toast('Crie um desdobre primeiro.');
-  const scope=el('select',{class:'inp',style:{width:'auto'}}, el('option',{value:'cur'},`Só “${p.name}”`), el('option',{value:'fmt'},`Todas as peças ${FMTS[p.fmt].label}`), el('option',{value:'all'},`Todas as ${P.dd.pieces.length} peças`));
+  const p=ddCur()||P.dd.pieces.find(q=>DD.multi.has(q.id)); if(!p) return toast(tbw('Crie um desdobre primeiro.','Crie uma peça primeiro.'));
+  const nSel=P.dd.pieces.filter(q=>DD.multi.has(q.id)).length;
+  const scope=el('select',{class:'inp',style:{width:'auto'}}, nSel?el('option',{value:'sel',selected:true},`As ${nSel} selecionadas`):null, el('option',{value:'cur'},`Só “${p.name}”`), el('option',{value:'fmt'},`Todas as peças ${FMTS[p.fmt].label}`), el('option',{value:'all'},`Todas as ${P.dd.pieces.length} peças`));
   const dpi=el('select',{class:'inp'}, ...[[72,'72 dpi (lona)'],[100,'100 dpi'],[150,'150 dpi'],[300,'300 dpi (gráfica)']].map(([v,l])=>el('option',{value:v,selected:v===(p.w>=1000?100:300)},l)));
   const bleed=el('select',{class:'inp'}, el('option',{value:0},'Sem sangria'), el('option',{value:3,selected:true},'3 mm'), el('option',{value:5},'5 mm'), el('option',{value:20},'2 cm (lona)'));
   const prog=el('div',{class:'prog'},el('i')); const status=el('p',{class:'fine',style:{marginTop:'8px'}},'');
-  const list=()=> scope.value==='cur'?[p]: scope.value==='fmt'? P.dd.pieces.filter(q=>q.fmt===p.fmt) : P.dd.pieces.slice();
+  const list=()=> scope.value==='sel'? P.dd.pieces.filter(q=>DD.multi.has(q.id)) : scope.value==='cur'?[p]: scope.value==='fmt'? P.dd.pieces.filter(q=>q.fmt===p.fmt) : P.dd.pieces.slice();
   const run=async kind=>{ const L=list(); const bar=prog.firstChild;
     try{
       if(kind==='pdf'){ const {jsPDF}=await needLib('jspdf',LIB.pdf); let doc=null;
@@ -3582,12 +3638,329 @@ function inspInst(s, f){
 }
 
 /* =====================================================================
+   AVULSOS SOLDAMAQ · ofertas fora do tabloide (pedido da diretoria, do comprador)
+   Mesmo motor e mesmo padrão dos desdobres. Os produtos ficam num cadastro
+   próprio (P.cat), alimentado por planilha, fotos em lote ou API do Sankhya.
+   Projeto separado do tabloide: outra chave no navegador (soldamaq-avulsos)
+   e outra pasta no FLUXO (anexos/soldamaq/_avulsos). Abre com ?avulsos.
+   ===================================================================== */
+const avCat = () => (P.cat = P.cat || []);
+function avBlank(keep={}){
+  const p=sampleProject(); p.name='Avulsos Soldamaq'; p.pages=[blankPage(1)]; p.tray=[]; p.lib=[]; p.layers=[]; p.cat=[]; p.av=true;
+  p.dd={ pieces:[], styles:keep.styles||[], logo:keep.logo??null };
+  if(keep.brands) p.brands=keep.brands; if(keep.fonts) p.fonts=keep.fonts; delete p.fluxoId; return p;
+}
+function avInit(){
+  P=avBlank(); ui.mode='dd';
+  $('#app').classList.add('av','mode-dd'); $('#bm-t').textContent='Avulsos'; $('#b-ddnew').textContent='+ Nova peça'; $('#b-ddnew').title='Cartaz A5, A4, A3, story, feed ou faixa com os produtos do cadastro';
+  document.title='Avulsos Soldamaq';
+}
+const avUses = it => P.dd.pieces.filter(p=>p.offers.some(o=>o.ref===it.id)).length;
+const avKey = it => codesOf(it).join('/');
+function avRailBox(){
+  const c=avCat(), semFoto=c.filter(i=>!asset(i.img)).length, emUso=c.filter(i=>avUses(i)).length;
+  return el('div',{},
+    el('h4',{},'Produtos avulsos',el('span',{style:{textTransform:'none',letterSpacing:0}},String(c.length))),
+    el('div',{class:'hint',style:{paddingTop:0}}, c.length ? `${emUso} em peças${semFoto?` · ${semFoto} sem foto`:''}` : 'Cadastre por planilha, fotos em lote ou Sankhya.'),
+    el('div',{class:'acts',style:{paddingTop:'2px'}}, el('button',{class:'btn sm',onclick:()=>avCatalog()},'Abrir cadastro')));
+}
+// junta no cadastro: mesmo código = atualiza o produto (mantém foto e id, as peças acompanham); senão entra novo
+function avMerge(items, campos){
+  const cat=avCat(), out={novos:[], atual:0, ids:[]};
+  const F_ALL=['desc','tags','brand','code','mode','de','x','parc','total','avista','variants','note'];
+  for(const it of items){
+    for(const k of Object.keys(it)) if(k[0]==='_') delete it[k];
+    delete it.section; it.c=0; it.r=0; it.cs=1; it.rs=1;
+    const k=avKey(it), ex=k && cat.find(c=>avKey(c)===k);
+    if(ex){ (campos||F_ALL).forEach(f=>{ if(it[f]!==undefined) ex[f]=clone(it[f]); }); if(it.img && (!asset(ex.img) || campos)) ex.img=it.img; out.atual++; out.ids.push(ex.id); }
+    else { cat.push(it); out.novos.push(it.id); out.ids.push(it.id); }
+  }
+  return out;
+}
+function avDel(ids){
+  const S=new Set(ids); if(!S.size) return;
+  const usados=avCat().filter(i=>S.has(i.id)&&avUses(i)).length;
+  P.cat=avCat().filter(i=>!S.has(i.id)); changed({insp:true,now:true});
+  toast(`<b>${S.size}</b> produto(s) fora do cadastro${usados?` · ${usados} estava(m) em peças, que guardam a última versão`:''}. <b>Ctrl+Z</b> desfaz.`,6000);
+}
+
+/* ---------- cadastro ---------- */
+function avCatalog(pre=[]){
+  const chosen=new Set(pre.filter(id=>avCat().some(i=>i.id===id)));
+  const q=el('input',{class:'inp',placeholder:'Buscar por descrição, código, marca ou tag'});
+  const body=el('tbody'), cnt=el('b',{});
+  const mk=el('button',{class:'btn pri',onclick:()=>{ const ids=avCat().filter(i=>chosen.has(i.id)).map(i=>i.id); m.close(); ddNewModal(ids); }},'Criar peças com os marcados');
+  const del=el('button',{class:'btn sm',style:{color:'#ff8a7f'},onclick:()=>{ avDel([...chosen]); chosen.clear(); draw(); }},'Excluir marcados');
+  const upd=()=>{ cnt.textContent=chosen.size; mk.disabled=!chosen.size; del.disabled=!chosen.size; };
+  const draw=()=>{ body.innerHTML=''; const s=norm(q.value);
+    const list=avCat().filter(it=>!s||norm(`${it.desc} ${codesOf(it).join(' ')} ${it.brand} ${it.tags}`).includes(s));
+    list.forEach(it=>{
+      const cb=el('input',{type:'checkbox'}); cb.checked=chosen.has(it.id); cb.onchange=()=>{ cb.checked?chosen.add(it.id):chosen.delete(it.id); upd(); };
+      const im=asset(it.img), u=avUses(it), cods=codesOf(it).join(' / ');
+      const info=[it.brand, cods&&'cód. '+cods, String(it.tags||'').split('\n').filter(Boolean).join(' · ')].filter(Boolean).join(' · ');
+      body.append(el('tr',{}, el('td',{},cb),
+        el('td',{}, el('div',{class:'dd-pth',title:im?'Trocar foto':'Subir foto',style:{backgroundImage:im?`url(${im})`:'none',cursor:'pointer'},onclick:()=>pickOne(async f=>{ it.img=await loadImageFile(f,true); changed({insp:true,now:true}); draw(); })})),
+        el('td',{style:{whiteSpace:'normal',minWidth:'240px'}}, el('div',{style:{fontWeight:600}}, it.desc||'(sem descrição)'), el('div',{style:{color:'var(--ui-mute)',fontSize:'11px'}}, info)),
+        el('td',{},priceTxt(it)),
+        el('td',{style:{color:'var(--ui-mute)'}}, u?`${u} peça${u>1?'s':''}`:'—'),
+        el('td',{style:{whiteSpace:'nowrap'}}, el('button',{class:'btn sm',onclick:()=>avEdit(it,draw)},'Editar'), el('button',{class:'x',title:'Excluir do cadastro',onclick:()=>{ avDel([it.id]); chosen.delete(it.id); draw(); }},'×'))));
+    });
+    if(!list.length) body.append(el('tr',{}, el('td',{colspan:6,style:{color:'var(--ui-mute)',padding:'18px 8px',whiteSpace:'normal'}}, avCat().length?'Nada com essa busca.':'Nenhum produto ainda. Comece pela planilha, pelas fotos em lote ou pelo Sankhya, ou use + Produto.')));
+    upd(); };
+  q.oninput=draw;
+  const m=modal('Produtos avulsos', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0,marginBottom:'12px'}},'O cadastro desta área, separado do tabloide. Marque os produtos e crie as peças no mesmo padrão dos desdobres. Editar aqui muda o produto em todas as peças que usam ele; ajuste feito dentro da peça fica só na peça.'),
+    el('div',{class:'acts',style:{padding:'0 0 8px'}},
+      el('button',{class:'btn sm pri',onclick:()=>{ const it=prod({desc:'NOVO PRODUTO',mode:'avista'}); avCat().unshift(it); chosen.add(it.id); changed({now:true}); draw(); avEdit(it,draw); }},'+ Produto'),
+      el('button',{class:'btn sm',onclick:()=>{ m.close(); avPlanilha(); }},'Planilha'),
+      el('button',{class:'btn sm',onclick:()=>{ m.close(); avImgs(); }},'Imagens em lote'),
+      el('button',{class:'btn sm',onclick:()=>{ m.close(); avSankhya(); }},'Sankhya'),
+      el('div',{style:{flex:'1 1 200px'}},q)),
+    el('div',{class:'acts',style:{padding:'0 0 6px'}},
+      el('button',{class:'btn sm ghost',onclick:()=>{ body.querySelectorAll('input[type=checkbox]').forEach(c=>{ if(!c.checked){ c.checked=true; c.onchange(); } }); }},'Marcar visíveis'),
+      el('button',{class:'btn sm ghost',onclick:()=>{ chosen.clear(); draw(); }},'Limpar')),
+    el('div',{class:'tbl-wrap',style:{maxHeight:'46vh'}}, el('table',{class:'t'}, el('thead',{},el('tr',{},el('th'),el('th'),el('th',{},'Produto'),el('th',{},'Preço'),el('th',{},'Em uso'),el('th'))), body)),
+    el('div',{class:'acts',style:{padding:'10px 0 0',alignItems:'center'}}, el('span',{class:'fine',style:{margin:0}}, cnt,' marcado(s)'), del, el('div',{style:{flex:1}}), mk)));
+  draw(); return m;
+}
+function avEdit(it, after){
+  const box=el('div',{});
+  const draw=()=>{ box.innerHTML=''; const im=asset(it.img), tem=codesOf(it).length;
+    box.append(el('div',{class:'row2',style:{padding:0,alignItems:'start'}},
+      el('div',{},
+        F('Descrição · Enter quebra a linha', txt(it,'desc',{area:true,rows:3})),
+        F('Tags · uma por linha (faixas amarelas)', txt(it,'tags',{area:true,rows:3})),
+        el('div',{class:'row2',style:{padding:0}}, F('Código', txt(it,'code')), F('Marca', txt(it,'brand'))),
+        F('Observação', txt(it,'note'))),
+      el('div',{},
+        el('div',{class:'dd-pth',style:{width:'100%',height:'180px',backgroundColor:'#fff'}}, im?el('div',{style:{width:'100%',height:'100%',background:`url(${im}) center/contain no-repeat`}}):null),
+        el('div',{class:'acts'},
+          imgPick(id=>{ it.img=id; changed({insp:true,now:true}); draw(); }, im?'Trocar foto':'Subir foto'),
+          tem?el('button',{class:'btn sm',onclick:async()=>{ await apiOne(it); draw(); }},'Foto do sistema'):null,
+          im?el('button',{class:'btn sm ghost',onclick:async()=>{ it.img=await reprocess(it.img); changed({insp:true,now:true}); draw(); }},'Remover fundo'):null))));
+    if(it.variants&&it.variants.length) box.append(el('div',{class:'hint'},`${it.variants.length} variações (${it.variants.map(v=>v.label).join(' · ')}): os preços vêm da planilha.`));
+    else { box.append(el('div',{class:'fld'}, el('label',{},'Preço'), seg(it,'mode',[['parc','Parcelado'],['avista','À vista'],['none','Sem preço']],()=>draw())));
+      if(it.mode!=='none') box.append(F('Preço de (riscado)', money(it,'de','opcional')));
+      if(it.mode==='parc') box.append(el('div',{class:'row3',style:{padding:0}}, F('Vezes', numIn(it,'x',{min:1,step:1})), F('Parcela', money(it,'parc')), F('Total', money(it,'total'))));
+      if(it.mode==='avista') box.append(F('Só R$', money(it,'avista'))); }
+    box.append(el('div',{class:'acts',style:{paddingTop:'12px'}},
+      tem?el('button',{class:'btn sm',title:'Busca descrição, marca, tags e preço pelo código',onclick:async()=>{ await avSankhyaUm(it); draw(); }},'Atualizar pelo Sankhya'):null,
+      el('div',{style:{flex:1}}), el('button',{class:'btn pri',onclick:()=>m.close()},'Pronto')));
+  };
+  const m=modal('Produto avulso', box, ()=>{ changed({insp:true,now:true}); if(after) after(); });
+  draw();
+}
+
+/* ---------- planilha ---------- */
+function avPlanilha(){
+  let parsed=[]; const prev=el('div',{});
+  const go=el('button',{class:'btn pri',disabled:true,onclick:()=>{ const r=avMerge(parsed); m.close(); try{ marcasAplicar(); }catch(e){} changed({insp:true,now:true});
+    toast(`<b>${r.novos.length}</b> produto(s) novo(s)${r.atual?` · <b>${r.atual}</b> atualizado(s) pelo código`:''}. Marque e crie as peças.`,6000); avCatalog(r.ids); }},'Adicionar ao cadastro');
+  const show=(items, origin, issues=[])=>{ parsed=items; go.disabled=!items.length; prev.innerHTML='';
+    const body=el('tbody'); items.forEach(it=>body.append(el('tr',{}, el('td',{style:{whiteSpace:'normal',minWidth:'220px'}},it.desc||'—'), el('td',{class:'num'},codesOf(it).join(' / ')), el('td',{},it.brand||''), el('td',{style:{whiteSpace:'normal'}},String(it.tags||'').split('\n').filter(Boolean).join(' · ')), el('td',{},priceTxt(it)))));
+    const ja=items.filter(it=>{ const k=avKey(it); return k && avCat().some(c=>avKey(c)===k); }).length;
+    prev.append(...[el('p',{class:'fine',style:{margin:'10px 0 8px'}}, `${origin}: ${items.length} produto(s).${ja?` ${ja} já estão no cadastro e vão ser atualizados (a foto fica).`:''}`),
+      issues.length?el('div',{class:'hint',style:{padding:'0 0 8px',color:'var(--ui-warn)'}}, issues.slice(0,4).join(' · ')):null,
+      el('div',{class:'tbl-wrap',style:{maxHeight:'36vh'}}, el('table',{class:'t'}, el('thead',{},el('tr',{}, ...['Produto','Código','Marca','Tags','Preço'].map(h=>el('th',{},h)))), body))].filter(Boolean)); };
+  const pick=()=>{ const f=$('#f-sheet'); f.value=''; f.onchange=async()=>{ const file=f.files[0]; if(!file) return;
+    try{ const aoa=await readAoA(file); let items, issues=[];
+      if(isCompras(aoa)){ const res=parseCompras(aoa); issues=res.issues||[]; items=res.folhas.flatMap(fo=>fo.seq.filter(e=>e.type==='item').map(e=>e.it)); }
+      else items=parseRows(await readSheet(file));
+      show(items, file.name, issues); }
+    catch(err){ console.error(err); prev.innerHTML=''; prev.append(el('p',{class:'fine',style:{color:'#ff8a7f'}},'Não consegui ler esse arquivo. Confira se tem a linha de cabeçalho (CÓDIGO, DESCRIÇÃO…) e salve como .xlsx ou .csv.')); } }; f.click(); };
+  const m=modal('Produtos por planilha', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0}},'Aceita a planilha de avulsos, a mesma planilha do compras do tabloide (FOLHA e SEÇÃO são ignoradas) ou qualquer planilha com cabeçalho. Produto com código que já está no cadastro é atualizado, sem perder a foto.'),
+    el('div',{class:'acts',style:{padding:'8px 0'}}, el('button',{class:'btn',onclick:pick},'Escolher planilha…'), el('button',{class:'btn ghost',onclick:()=>avModelo()},'Baixar modelo de avulsos')),
+    el('pre',{class:'code-blk'},'CÓDIGO | DESCRIÇÃO | TAG 1 | TAG 2 | TAG 3 | MARCA | PREÇO DE: | PREÇO POR: | Nº PARCELAS | PREÇO PARCELA | VARIAÇÃO\n\nPREÇO POR             →  total da oferta\nNº PARCELAS vazio/1   →  à vista · 2 ou mais = parcelado\nPREÇO POR vazio       →  sem preço\nVARIAÇÃO              →  uma linha por medida, mesma DESCRIÇÃO e MARCA = uma oferta só\nSó o CÓDIGO preenchido →  depois use Sankhya para trazer descrição, marca e tags'),
+    prev, el('div',{class:'acts',style:{padding:'14px 0 0',justifyContent:'flex-end'}}, go)));
+}
+async function avModelo(){ const X=await needLib('XLSX',LIB.xlsx);
+  const H=['CÓDIGO','DESCRIÇÃO','TAG 1','TAG 2','TAG 3','MARCA','PREÇO DE:','PREÇO POR:','Nº PARCELAS','PREÇO PARCELA','VARIAÇÃO'];
+  const rows=[H,
+    [28748,'CHAVE DE IMPACTO À BATERIA 1/2" 20V','SEM BATERIA E SEM CARREGADOR','','','DEWALT',1737.5,1390,10,139,''],
+    [37925,'BOLSA EM LONA PARA FERRAMENTAS 14"','','','','DEWALT','',347.7,1,'',''],
+    [42890,'SHAMPOO LAVA AUTOS V-FLOC','','','','VONIXX',36.7,25.9,1,'','500ML'],
+    [43130,'SHAMPOO LAVA AUTOS V-FLOC','','','','VONIXX',72.98,58.29,1,'','1,5L'],
+    [21690,'','','','','','','','','','']];
+  const ws=X.utils.aoa_to_sheet(rows); ws['!cols']=[10,42,28,18,14,14,10,10,10,12,12].map(w=>({wch:w}));
+  const g=X.utils.aoa_to_sheet([['COMO PREENCHER'],[],['Uma linha por produto. Não precisa de FOLHA nem SEÇÃO: avulso não entra no tabloide.'],[],
+    ['CÓDIGO','código do Sankhya; liga a foto do sistema, as fotos em lote e a atualização pelo Sankhya'],['TAG 1, TAG 2, TAG 3','faixas amarelas da oferta'],
+    ['PREÇO POR','total da oferta, número sem R$; vazio = sem preço'],['Nº PARCELAS','vazio ou 1 = à vista; 2 ou mais = parcelado'],['PREÇO PARCELA','se vazio, o editor calcula POR ÷ parcelas'],
+    ['VARIAÇÃO','uma linha por medida, repetindo DESCRIÇÃO e MARCA: viram uma oferta só'],['Só o código','a linha entra com o código; use Sankhya para completar descrição, marca e tags']]); g['!cols']=[{wch:22},{wch:90}];
+  const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,'AVULSOS'); X.utils.book_append_sheet(wb,g,'COMO PREENCHER');
+  await save('modelo-avulsos-soldamaq.xlsx', new Blob([X.write(wb,{type:'array',bookType:'xlsx'})])); }
+
+/* ---------- imagens em lote ---------- */
+function avImgs(){
+  const rmC=el('input',{type:'checkbox',checked:true}), novoC=el('input',{type:'checkbox',checked:true});
+  const m=modal('Imagens em lote', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0}},'Selecione várias fotos de uma vez. O código no nome do arquivo liga a foto ao produto do cadastro: 34543.png, 34543-serra.jpg ou "serra tico-tico 34543.webp".'),
+    spec('Formato recomendado','PNG com fundo transparente ou JPG em fundo branco liso, no mínimo 1500 px no lado maior.'),
+    el('label',{class:'chk',style:{padding:'10px 0 2px'}},rmC,'Remover fundo e recortar automaticamente'),
+    el('label',{class:'chk',style:{padding:'2px 0 10px'}},novoC,'Foto sem produto no cadastro vira produto novo (código e nome tirados do arquivo)'),
+    el('div',{class:'acts',style:{padding:0}}, el('button',{class:'btn pri',onclick:()=>{ const f=$('#f-imgs'); f.value=''; f.onchange=()=>{ m.close(); avRunImgs([...f.files], rmC.checked, novoC.checked); }; f.click(); }},'Escolher imagens…'))));
+}
+async function avRunImgs(files, rm, criar){
+  const cat=avCat(), slug=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const t=toast(`Processando 0/${files.length}…`,0); let k=0; const ids=[], novos=[]; let lib=0;
+  for(const f of files){ k++; t.firstChild.textContent=`Processando ${k}/${files.length}…`;
+    const id=await loadImageFile(f,rm); const name=f.name.replace(/\.[^.]+$/,''); const codes=name.match(/\d{3,}/g)||[];
+    let alvo=cat.find(i=>codes.some(c=>codesOf(i).includes(c)));
+    if(!alvo){ const sn=slug(name); if(sn.length>4) alvo=cat.find(i=>{ const d=slug(i.desc); return d && (d.includes(sn)||sn.includes(d)); }); }
+    if(alvo){ alvo.img=id; ids.push(alvo.id); }
+    else if(criar){ const desc=name.replace(/\d{3,}/g,' ').replace(/[_\-.]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
+      const it=prod({desc:desc||('PRODUTO '+(codes[0]||'')).trim(), code:codes[0]||'', img:id, mode:'none'}); cat.push(it); ids.push(it.id); novos.push(it); }
+    else { P.lib.push(id); lib++; } }
+  t.remove(); changed({insp:true,now:true});
+  const comCod=novos.filter(i=>i.code);
+  const tt=toast(`<b>${ids.length-novos.length}</b> foto(s) em produtos do cadastro${novos.length?` · <b>${novos.length}</b> produto(s) novo(s)`:''}${lib?` · ${lib} sem produto`:''}.`, comCod.length?15000:6000);
+  if(comCod.length){ const b=el('button',{class:'btn sm',onclick:()=>{ tt.remove(); avSankhya(comCod.map(i=>i.code)); }},'Completar pelo Sankhya'); tt.append(b); }
+  avCatalog(ids);
+}
+
+/* ---------- API do Sankhya: descrição, código, marca, tags, preço e foto ----------
+   No FLUXO publicado o pedido passa pelo próprio site (/sankhya-api/, regra do _redirects),
+   sem bloqueio de CORS, como já acontece com as fotos (/sankhya-img/).
+   O link e o token (se a API pedir) ficam só neste navegador. */
+const API_BASE='https://apisankhya.soldamaq.com.br/api/v1/';
+const API_PROD_URL=API_BASE+'produto/{codigo}';
+function apiCfg(v){ const def={url:API_PROD_URL, token:'', preco:true, foto:true, rm:true};
+  try{ if(v) localStorage.setItem('soldamaq-api-prod', JSON.stringify(v)); return Object.assign(def, JSON.parse(localStorage.getItem('soldamaq-api-prod')||'{}')); }catch(e){ return Object.assign(def, v||{}); } }
+function apiProdURLs(code){ const c=encodeURIComponent(code), u=apiCfg().url.split('{codigo}').join(c), out=[];
+  if(u.startsWith(API_BASE) && /^https?:$/.test(location.protocol)) out.push('/sankhya-api/'+u.slice(API_BASE.length));
+  out.push(u); return out; }
+const PROD_KEYS={
+  desc:['descrprod','descricao','descricaoproduto','descrproduto','nomeproduto','produto','nome','desc','description','name','titulo'],
+  code:['codprod','codigo','codproduto','codigoproduto','cod','sku','idproduto','id'],
+  brand:['marca','descrmarca','nomemarca','fabricante','brand'],
+  tags:['tags','tag','compldesc','complemento','descrcompl','caracteristicas','especificacao','especificacoes','detalhes'],
+  price:['precovenda','vlrvenda','preco','valor','vlrunit','precoavista','price'],
+  de:['precode','precoantigo','precocheio','vlrde'],
+  img:['urlimagem','imagem','foto','image','img','url'] };
+const kn = s => norm(s).replace(/[^a-z0-9]/g,'');
+// achata a resposta (aceita objeto, lista, {data:{…}}, {"$":valor} e o formato rows/fieldsMetadata do Sankhya)
+function apiFlat(o, code, out={}, d=0){
+  if(o==null || typeof o!=='object' || d>6) return out;
+  if(Array.isArray(o)){ if(!o.length) return out; const hit=o.find(x=>x && typeof x==='object' && Object.entries(apiFlat(x,null,{},d+1)).some(([k,v])=>PROD_KEYS.code.includes(k)&&String(v)===String(code))); return apiFlat(hit||o[0], code, out, d+1); }
+  const fm=o.fieldsMetadata||o.fieldsmetadata, rows=o.rows;
+  if(Array.isArray(fm) && Array.isArray(rows) && rows.length){ const names=fm.map(f=>kn(f.name||f)); const row=rows.find(r=>names.some((n,i)=>PROD_KEYS.code.includes(n)&&String(r[i])===String(code)))||rows[0]; names.forEach((n,i)=>{ if(!(n in out)) out[n]=row[i]; }); return out; }
+  for(const k in o){ let v=o[k]; if(v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).length===1 && '$' in v) v=v.$;
+    if(v!=null && typeof v==='object') apiFlat(v, code, out, d+1); else { const n=kn(k); if(!(n in out)) out[n]=v; } }
+  return out;
+}
+function apiProdMap(flat){
+  const pick=ks=>{ for(const k of ks) if(flat[k]!=null && String(flat[k]).trim()!=='') return flat[k]; return null; };
+  const o={}, d=pick(PROD_KEYS.desc), b=pick(PROD_KEYS.brand), t=pick(PROD_KEYS.tags), pr=num(pick(PROD_KEYS.price)), de=num(pick(PROD_KEYS.de)), im=pick(PROD_KEYS.img);
+  if(d) o.desc=oneLine(d); if(b) o.brand=oneLine(b);
+  if(t) o.tags=String(t).split(/\r?\n|\s*\|\s*|\s*;\s*/).map(x=>x.trim()).filter(Boolean).join('\n');
+  if(pr){ o.mode='avista'; o.avista=round2(pr); o.de=de&&de>pr?round2(de):null; }
+  if(im && /^(https?:|data:image)/.test(String(im))) o._img=String(im);
+  return o;
+}
+// {data, raw} achou · {miss} o sistema não tem esse código · {err, status, raw} não conseguiu ler
+async function apiProdFetch(code){
+  const us=apiProdURLs(code), tk=apiCfg().token.trim(); let last={err:true};
+  for(let k=0;k<us.length;k++){
+    try{ const r=await fetch(us[k],{cache:'no-store',headers:Object.assign({Accept:'application/json'}, tk?{Authorization:/^\w+\s/.test(tk)?tk:'Bearer '+tk}:{})});
+      const ct=r.headers.get('content-type')||''; const txt_=await r.text();
+      if(r.status===404 && !ct.includes('text/html')) return {miss:true, raw:txt_};
+      if(!r.ok){ last={err:true, status:r.status, raw:txt_}; continue; }
+      let j; try{ j=JSON.parse(txt_); }catch(e){ last={err:true, status:'não é JSON', raw:txt_}; continue; }
+      const flat=apiFlat(j, code), data=apiProdMap(flat);
+      if(!data.desc && !data.brand && !data.tags) return {miss:true, raw:txt_, flat};
+      return {data, raw:txt_, flat};
+    }catch(e){ last={err:true, status:String(e.message||e)}; } }
+  return last;
+}
+async function avFotoDe(code, url, rm){
+  let src=null;
+  if(url){ try{ const r=await fetch(url.startsWith(API_BASE)&&/^https?:$/.test(location.protocol)?'/sankhya-api/'+url.slice(API_BASE.length):url); if(r.ok && (r.headers.get('content-type')||'').startsWith('image/')) src=await readURL(await r.blob()); }catch(e){} }
+  if(!src){ const r=await apiFetch(code); if(r.url) src=r.url; }
+  if(!src) return null; return addAsset(rm? await removeBg(src) : src);
+}
+async function avSankhyaUm(it){
+  const code=codesOf(it)[0]; const t=toast('Buscando no Sankhya…',0); const r=await apiProdFetch(code); t.remove();
+  if(r.data){ const cfg=apiCfg(); const d=Object.assign({},r.data); delete d._img; if(!cfg.preco){ delete d.mode; delete d.avista; delete d.de; }
+    Object.assign(it,d); if(!asset(it.img) && cfg.foto){ const id=await avFotoDe(code, r.data._img, cfg.rm); if(id) it.img=id; }
+    changed({insp:true,now:true}); toast('Produto atualizado pelo Sankhya'); }
+  else toast(r.miss?`O Sankhya não devolveu dados para o código ${esc(code)}.`:`Não consegui acessar a API do Sankhya (${esc(r.status||'sem resposta')}). Confira o link em Sankhya › Conexão.`,7000);
+}
+function avSankhya(preCodes=[]){
+  const cfg=apiCfg();
+  const codes=el('textarea',{class:'inp',rows:5,placeholder:'Um código por linha (ou separados por vírgula ou espaço)\n28748\n37925'}); codes.value=preCodes.join('\n');
+  const cP=el('input',{type:'checkbox',checked:cfg.preco}), cF=el('input',{type:'checkbox',checked:cfg.foto}), cR=el('input',{type:'checkbox',checked:cfg.rm});
+  const url=el('input',{class:'inp',value:cfg.url}), tok=el('input',{class:'inp',type:'password',value:cfg.token,placeholder:'só se a API pedir'});
+  const keep=()=>apiCfg({url:url.value.trim()||API_PROD_URL, token:tok.value, preco:cP.checked, foto:cF.checked, rm:cR.checked});
+  [cP,cF,cR].forEach(c=>c.onchange=keep); url.onchange=keep; tok.onchange=keep;
+  const raw=el('pre',{class:'code-blk av-raw',style:{display:'none'}});
+  const prog=el('div',{class:'prog'},el('i')), out=el('div',{style:{marginTop:'10px'}});
+  const lista=()=>[...new Set(codes.value.split(/[\s,;\/]+/).map(c=>c.replace(/\.0$/,'').trim()).filter(c=>/^\w+$/.test(c)))];
+  const teste=el('button',{class:'btn sm',onclick:async()=>{ keep(); const c=lista()[0]; if(!c) return toast('Escreva pelo menos um código para testar.');
+    raw.style.display=''; raw.textContent='Testando '+c+'…'; const r=await apiProdFetch(c);
+    const achou=r.data?Object.entries(r.data).filter(([k])=>k[0]!=='_').map(([k,v])=>`${k}: ${v}`).join('\n'):'';
+    raw.textContent=(r.data?'LIDO\n'+achou+'\n\n':r.miss?'O link respondeu, mas não reconheci descrição, marca ou tags.\n\n':`ERRO ${r.status||''}\n\n`)+'RESPOSTA\n'+String(r.raw||'').slice(0,1500); }},'Testar com o 1º código');
+  const go=el('button',{class:'btn pri',onclick:async()=>{
+    keep(); const cs=lista(); if(!cs.length) return toast('Escreva os códigos.');
+    if(!/\{codigo\}/.test(apiCfg().url)) return toast('O link precisa ter {codigo} no lugar do código do produto.');
+    go.disabled=true; out.innerHTML=''; const res=[]; let i=0, done=0;
+    const st=el('p',{class:'fine'},'Buscando…'); out.append(st);
+    const worker=async()=>{ while(i<cs.length){ const c=cs[i++]; const r=await apiProdFetch(c); let img=null;
+      if(cF.checked){ const ex=avCat().find(x=>codesOf(x).includes(c)); if(!ex || !asset(ex.img)) img=await avFotoDe(c, r.data&&r.data._img, cR.checked); }
+      res.push({c, r, img}); done++; prog.firstChild.style.width=(done/cs.length*100)+'%'; st.textContent=`Buscando ${done}/${cs.length}…`; } };
+    await Promise.all(Array.from({length:Math.min(4,cs.length)},worker));
+    res.sort((a,b)=>cs.indexOf(a.c)-cs.indexOf(b.c));
+    const ok=res.filter(x=>x.r.data), err=res.filter(x=>x.r.err && !x.img), body=el('tbody');
+    res.forEach(x=>{ const d=x.r.data||{}; body.append(el('tr',{}, el('td',{class:'num'},x.c), el('td',{style:{whiteSpace:'normal',minWidth:'200px'}},d.desc||'—'), el('td',{},d.brand||''), el('td',{style:{whiteSpace:'normal'}},String(d.tags||'').split('\n').join(' · ')), el('td',{},d.avista?`R$ ${fmt(d.avista)}`:''), el('td',{},x.img?'✓':''),
+      el('td',{}, el('span',{class:'av-st '+(x.r.data?'ok':x.r.err?'er':'no')}, x.r.data?'achou':x.r.err?`erro ${x.r.status||''}`:'sem dados')))); });
+    const add=el('button',{class:'btn pri',onclick:()=>{
+      const its=res.filter(x=>x.r.data||x.img).map(x=>{ const d=Object.assign({},x.r.data||{}); delete d._img; if(!cP.checked){ delete d.mode; delete d.avista; delete d.de; } const o=Object.assign({code:x.c},d); if(x.img) o.img=x.img; return o; });
+      const r=avMerge(its.map(o=>{ const ex=avCat().find(c=>codesOf(c).includes(o.code)); return ex? o : prod(Object.assign({mode:'none'},o)); }), ['desc','brand','tags','mode','avista','de']);
+      m.close(); try{ marcasAplicar(); }catch(e){} changed({insp:true,now:true});
+      toast(`<b>${r.novos.length}</b> produto(s) novo(s)${r.atual?` · <b>${r.atual}</b> atualizado(s)`:''} pelo Sankhya.`,6000); avCatalog(r.ids); }}, `Levar ${ok.length||res.filter(x=>x.img).length} para o cadastro`);
+    add.disabled=!res.some(x=>x.r.data||x.img);
+    out.innerHTML=''; out.append(...[
+      el('p',{class:'fine',style:{margin:'0 0 8px'}}, el('b',{},String(ok.length)), ` de ${res.length} código(s) com dados do sistema.`),
+      err.length===res.length?el('div',{class:'hint',style:{padding:'0 0 8px',color:'var(--ui-warn)'}},'Nenhum código respondeu. Abra Conexão com a API, confira o link com quem cuida do Sankhya e use Testar com o 1º código para ver a resposta.'):null,
+      el('div',{class:'tbl-wrap',style:{maxHeight:'34vh'}}, el('table',{class:'t'}, el('thead',{},el('tr',{}, ...['Código','Descrição','Marca','Tags','Preço','Foto',''].map(h=>el('th',{},h)))), body)),
+      el('div',{class:'acts',style:{padding:'10px 0 0',justifyContent:'flex-end'}}, add)].filter(Boolean));
+    go.disabled=false; }},'Buscar no Sankhya');
+  const con=el('details',{style:{margin:'10px 0 0'}}, el('summary',{style:{cursor:'pointer',fontSize:'12px',color:'var(--ui-mute)'}},'Conexão com a API'),
+    el('div',{style:{paddingTop:'8px'}}, (()=>{ const f=F('Link do produto ({codigo} vira o código)', url); f.style.padding='0'; return f; })(), (()=>{ const f=F('Token', tok); f.style.padding='6px 0 0'; return f; })(),
+      el('div',{class:'hint',style:{padding:'6px 0'}},'No FLUXO, links da API da Soldamaq passam pelo próprio site, sem bloqueio. O editor reconhece sozinho os campos do Sankhya (CODPROD, DESCRPROD, MARCA, COMPLDESC, preço de venda) e nomes parecidos.'),
+      el('div',{class:'acts',style:{padding:0}}, teste, el('button',{class:'btn sm ghost',onclick:()=>{ url.value=API_PROD_URL; tok.value=''; keep(); }},'Voltar ao padrão')), raw));
+  const m=modal('Produtos do Sankhya', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0}},'Cole os códigos e o editor traz descrição, marca, tags, preço e foto do sistema da Soldamaq. Código que já está no cadastro é atualizado.'),
+    F('Códigos', codes),
+    el('label',{class:'chk',style:{padding:'8px 0 0'}},cP,'Trazer o preço de venda do sistema como preço à vista'),
+    el('label',{class:'chk',style:{padding:'4px 0 0'}},cF,'Trazer a foto do sistema (só para quem ainda não tem foto)'),
+    el('label',{class:'chk',style:{padding:'4px 0'}},cR,'Remover fundo e recortar a foto'),
+    con, el('div',{class:'acts',style:{padding:'12px 0 6px'}}, go), prog, out));
+}
+
+function avNovo(){
+  const d=new Date(), nm=el('input',{class:'inp',value:`Avulsos ${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`});
+  const m=modal('Pedido novo de avulsos', el('div',{},
+    el('p',{class:'fine',style:{marginTop:0}},'Limpa as peças e o cadastro desta tela para começar outro pedido. Logo da loja, modelos de visual, fontes e logos das marcas continuam. O que já foi salvo no FLUXO continua em Projetos.'),
+    F('Nome do projeto', nm),
+    el('div',{class:'acts',style:{padding:'10px 0 0',justifyContent:'flex-end'}}, el('button',{class:'btn pri',onclick:()=>{
+      P=avBlank({styles:P.dd.styles, logo:P.dd.logo, brands:P.brands, fonts:P.fonts}); P.name=nm.value.trim()||P.name;
+      DD.cur=null; DD.sel=null; DD.multi.clear(); hist.stack=[]; hist.i=-1; commit(true); renderAll(); m.close();
+      toast('Pedido novo. Cadastre os produtos e crie as peças.'); }},'Começar'))));
+}
+$('#av-new').onclick=()=>avNovo();
+$('#av-cat').onclick=()=>avCatalog();
+$('#av-sheet').onclick=()=>avPlanilha();
+$('#av-imgs').onclick=()=>avImgs();
+$('#av-api').onclick=()=>avSankhya();
+
+/* =====================================================================
    INÍCIO
    ===================================================================== */
-P = sampleProject(); instEnsure(); computeSpreads(); ui.spread=0; ddSeed(); commit(true);
+if(AV) avInit(); else P = sampleProject();
+instEnsure(); computeSpreads(); ui.spread=0; if(!AV) ddSeed(); commit(true);
 document.fonts.ready.then(()=>{ renderAll(); renderThumbs(true); });
 renderAll();
-try{ if(localStorage.getItem('soldamaq-tabloide') && openSaved()) toast(`Reabri o último projeto salvo: <b>${esc(P.name||'sem nome')}</b>. Para começar outro, use Novo.`,6000); }catch(e){}
+try{ if(localStorage.getItem(LSK) && openSaved()) toast(`Reabri o último projeto salvo: <b>${esc(P.name||'sem nome')}</b>. Para começar outro, use Novo.`,6000); }catch(e){}
 </script>
 
 <script src="../config.js"></script>
