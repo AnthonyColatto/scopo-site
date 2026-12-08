@@ -10,7 +10,9 @@
   var cfg = window.FLUXO_CONFIG || {};
   var temBase = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
   var SUPA = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js";
-  var BUCKET = "anexos", PASTA = "soldamaq", AREA = "soldamaq", LOCAL = "soldamaq-tabloide", ULTIMO = "soldamaq-ultimo";
+  // Avulsos Soldamaq (?avulsos): mesmo editor, projetos à parte em anexos/soldamaq/_avulsos; a biblioteca de marcas é a mesma
+  var AVU = typeof AV !== "undefined" && AV;
+  var BUCKET = "anexos", PASTA = AVU ? "soldamaq/_avulsos" : "soldamaq", AREA = AVU ? "avulsos" : "soldamaq", LOCAL = AVU ? "soldamaq-avulsos" : "soldamaq-tabloide", ULTIMO = AVU ? "soldamaq-avulsos-ultimo" : "soldamaq-ultimo";
   var client = null, perfil = null;
 
   function h(tag, attrs, html) { var e = document.createElement(tag); Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); }); if (html != null) e.innerHTML = html; return e; }
@@ -37,7 +39,7 @@
   var EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg", "image/gif": "gif", "font/ttf": "ttf", "font/otf": "otf", "font/woff": "woff", "font/woff2": "woff2" };
   function marcarUltimo(id) { try { localStorage.setItem(ULTIMO, id); } catch (e) {} }
   // assinatura do projeto como está no FLUXO: se a cópia do navegador for diferente, ela tem alterações não salvas
-  var SYNC = "soldamaq-sync";
+  var SYNC = AVU ? "soldamaq-avulsos-sync" : "soldamaq-sync";
   function assin(p) { var s = JSON.stringify(p), x = 0; for (var i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return x + ":" + s.length; }
   function marcarSync(id, p) { try { localStorage.setItem(SYNC, id + "|" + assin(p)); } catch (e) {} }
   function sujo(raw) { try { var o = JSON.parse(raw), p = o.project; return localStorage.getItem(SYNC) !== (p && p.fluxoId) + "|" + assin(p); } catch (e) { return true; } }
@@ -49,7 +51,7 @@
   function projetos() {
     return client.storage.from(BUCKET).list(PASTA, { limit: 200 }).then(function (r) {
       if (r.error) throw r.error;
-      var pastas = (r.data || []).filter(function (f) { return !f.id && f.name !== "_marcas"; }); // pastas não têm id; _marcas é a biblioteca de logos
+      var pastas = (r.data || []).filter(function (f) { return !f.id && f.name.charAt(0) !== "_"; }); // pastas não têm id; _marcas (logos) e _avulsos não são projetos do tabloide
       return Promise.all(pastas.map(function (p) { return versoes(p.name).then(function (fs) { return fs.length ? { id: p.name, f: fs[0] } : null; }); }));
     }).then(function (itens) { return itens.filter(Boolean).sort(function (a, c) { return a.f.name < c.f.name ? 1 : -1; }); });
   }
@@ -78,7 +80,7 @@
     }
     if (!temBase) return;
     var salvar = document.getElementById("b-save");
-    var lista = h("button", { class: "btn", id: "fxLista", type: "button", title: "Projetos Soldamaq salvos pelo time" }, "Projetos");
+    var lista = h("button", { class: "btn", id: "fxLista", type: "button", title: AVU ? "Pedidos de avulsos salvos pelo time" : "Projetos Soldamaq salvos pelo time" }, "Projetos");
     salvar.parentNode.insertBefore(lista, salvar);
     salvar.title = "Guardar no Fluxo para o time abrir de qualquer computador";
     salvar.onclick = salvarNoFluxo;
@@ -95,13 +97,13 @@
       .then(function () { client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey); return client.auth.getSession(); })
       .then(function (r) {
         var sess = r && r.data && r.data.session;
-        if (!sess) { fora("Entre no Fluxo do Time para usar o Tabloide Soldamaq."); throw { code: "sem-login" }; }
+        if (!sess) { fora("Entre no Fluxo do Time para usar o " + (AVU ? "Avulsos Soldamaq." : "Tabloide Soldamaq.")); throw { code: "sem-login" }; }
         return client.from("fluxo_perfis").select("email,nome,papel,permissoes").eq("email", String(sess.user.email || "").toLowerCase()).maybeSingle();
       })
       .then(function (r) {
         if (!r || !r.data) { fora("Seu acesso ao Fluxo ainda não foi liberado."); throw { code: "sem-perfil" }; }
         perfil = r.data;
-        if (perfil.papel !== "admin" && perfil.permissoes && perfil.permissoes[AREA] === "nenhum") { fora("Você não tem acesso ao ambiente Soldamaq. Fale com o Tony ou a Ellyn."); throw { code: "sem-permissao" }; }
+        if (perfil.papel !== "admin" && perfil.permissoes && perfil.permissoes[AREA] === "nenhum") { fora("Você não tem acesso ao " + (AVU ? "Avulsos Soldamaq" : "ambiente Soldamaq") + ". Fale com o Tony ou a Ellyn."); throw { code: "sem-permissao" }; }
         cortina.remove();
       })
       .catch(function (e) { if (!e || !e.code) fora("Não consegui verificar o acesso. Confira a internet e recarregue."); throw e; });
@@ -165,7 +167,7 @@
   function listar() {
     if (!client) return;
     var box = h("div", { class: "fx-lista" }, '<p class="hint">Carregando…</p>');
-    var intro = h("p", { class: "hint", style: "margin:0 0 10px" }, "Projetos Soldamaq salvos no Fluxo. Abrir troca o projeto da tela pelo escolhido, com lâminas, desdobres e imagens.");
+    var intro = h("p", { class: "hint", style: "margin:0 0 10px" }, AVU ? "Pedidos de avulsos salvos no Fluxo. Abrir troca o da tela pelo escolhido, com produtos, peças e imagens." : "Projetos Soldamaq salvos no Fluxo. Abrir troca o projeto da tela pelo escolhido, com lâminas, desdobres e imagens.");
     var wrap = h("div"); wrap.appendChild(intro); wrap.appendChild(box);
     var m = modal("Projetos do time", wrap);
     projetos().then(function (itens) {
@@ -219,7 +221,7 @@
 
   // BIBLIOTECA DE MARCAS no FLUXO: anexos/soldamaq/_marcas/<marca>__<hash>.<ext>, um arquivo por marca.
   // Logo de marca que alguém sobe em qualquer tabloide vai para lá; ao entrar, os logos novos descem para este navegador.
-  var MPASTA = PASTA + "/_marcas", MIDX = "soldamaq-marcas-arq", remotas = {}, mOk = null;
+  var MPASTA = "soldamaq/_marcas", MIDX = "soldamaq-marcas-arq", remotas = {}, mOk = null;
   var mPronto = new Promise(function (r) { mOk = r; }), mFila = Promise.resolve();
   function lerIdx() { try { return JSON.parse(localStorage.getItem(MIDX) || "{}") || {}; } catch (e) { return {}; } }
   function gravarIdx(x) { try { localStorage.setItem(MIDX, JSON.stringify(x)); } catch (e) {} }
