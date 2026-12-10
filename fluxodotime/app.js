@@ -4151,8 +4151,9 @@
   function renderIndicadores() {
     var el = $("#v-indicadores");
     if (!podeVerArea("indicadores")) { el.innerHTML = '<div class="empty">Você não tem acesso a esta área.</div>'; return; }
-    var segHTML = '<div class="seg">' + Object.keys(IND_SECS).map(function (k) { return '<button data-insec="' + k + '" aria-pressed="' + (k === indF.sec) + '">' + esc(IND_SECS[k].nome) + "</button>"; }).join("") + '<button data-insec="site" aria-pressed="' + (indF.sec === "site") + '">Site</button>' + CN_ORDEM.map(function (k) { return '<button data-insec="' + k + '" aria-pressed="' + (indF.sec === k) + '">' + esc(CN[k].nome) + "</button>"; }).join("") + "</div>";
+    var segHTML = '<div class="seg">' + Object.keys(IND_SECS).map(function (k) { return '<button data-insec="' + k + '" aria-pressed="' + (k === indF.sec) + '">' + esc(IND_SECS[k].nome) + "</button>"; }).join("") + '<button data-insec="site" aria-pressed="' + (indF.sec === "site") + '">Site</button>' + CN_ORDEM.map(function (k) { return '<button data-insec="' + k + '" aria-pressed="' + (indF.sec === k) + '">' + esc(CN[k].nome) + "</button>"; }).join("") + '<button data-insec="verba" aria-pressed="' + (indF.sec === "verba") + '">Verba</button>' + "</div>";
     if (indF.sec === "site") return renderIndSite(el, segHTML);
+    if (indF.sec === "verba") return renderIndVerba(el, segHTML);
     if (CN[indF.sec]) return renderIndCanal(el, segHTML, indF.sec);
     var sk = indF.sec, sec = indSec(), ym = indF.mes, prev = addMes(ym, -1), linhas = indLinhas(sk);
     var mk = indF.metric[sk] || sec.metrics[0].k, m = sec.metrics.find(function (x) { return x.k === mk; }) || sec.metrics[0];
@@ -5137,6 +5138,111 @@
     };
     if (e) return; // depois de um erro, só tenta de novo pelo botão
     if (!lista) cnLoadContas(sec); else cnLoad(sec);
+  }
+
+  /* ================================================================
+     INDICADORES · VERBA · saldo, limite e gasto das contas de anúncios (Meta e Google)
+     ================================================================ */
+  var vbF = { dados: { meta: null, gads: null }, err: { meta: null, gads: null }, busy: false, plat: LS.get("vbPlat", "todas") };
+  var VB_PLAT = { meta: "Meta", gads: "Google" };
+  var VB_MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  function vbBRL(v, cent) { if (v == null || isNaN(v)) return "—"; return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: cent === false ? 0 : 2, maximumFractionDigits: cent === false ? 0 : 2 }); }
+  function vbMesNome(ym, longo) { var m = +ym.slice(5, 7) - 1; return longo ? ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][m] : VB_MES[m]; }
+  function vbLoad(force) {
+    if (vbF.busy) return; vbF.busy = true;
+    var q = force ? "&_=" + Date.now() : "";
+    Promise.all(["meta", "gads"].map(function (p) {
+      return cnGet("/api/" + p + "?parte=verba" + q).then(function (d) { if (d.erro) { vbF.err[p] = d; vbF.dados[p] = null; } else { vbF.err[p] = null; vbF.dados[p] = d; } });
+    })).then(function () { vbF.busy = false; vbF.em = new Date(); if (view === "indicadores" && indF.sec === "verba") renderIndicadores(); });
+  }
+  // leitura de cada conta: saldo de referência, quanto dura, previsão do mês e alertas
+  function vbLer(c, hoje) {
+    var ym = hoje.slice(0, 7), dia = +hoje.slice(8, 10), y = +hoje.slice(0, 4), mo = +hoje.slice(5, 7), nDias = new Date(y, mo, 0).getDate();
+    var ms = c.meses || [], atual = ms.find(function (m) { return m.mes === ym; }), ant = ms.find(function (m) { return m.mes === iso(new Date(y, mo - 2, 1)).slice(0, 7); });
+    var gMes = atual ? atual.gasto : 0, gAnt = ant ? ant.gasto : null;
+    var media = c.media7 || 0, prev = gMes + media * (nDias - dia);
+    var ref = c.saldo != null ? c.saldo : c.restanteLimite != null ? c.restanteLimite : null;
+    var refNome = c.saldo != null ? (c.plataforma === "meta" ? "Saldo disponível" : "Restante do orçamento da conta") : c.restanteLimite != null ? "Restante do limite de gastos" : null;
+    var dura = ref != null && media > 0 ? ref / media : null;
+    var al = [];
+    if (!c.ativa) al.push({ st: "late", txt: c.nome + " está " + c.statusTxt + ". Os anúncios não rodam enquanto isso não for resolvido.", acao: "Abra a conta e veja o aviso de cobrança ou de revisão." });
+    if (dura != null && dura <= 3) al.push({ st: "late", txt: c.nome + ": " + vbBRL(ref) + " de saldo, dá para cerca de " + (dura < 1 ? "menos de 1 dia" : Math.floor(dura) + (Math.floor(dura) === 1 ? " dia" : " dias")) + " no ritmo atual (" + vbBRL(media) + " por dia).", acao: "Adicione saldo hoje para os anúncios não pararem." });
+    else if (dura != null && dura <= 7) al.push({ st: "warn", txt: c.nome + ": o saldo de " + vbBRL(ref) + " acaba em cerca de " + Math.floor(dura) + " dias.", acao: "Programe a recarga para esta semana." });
+    if (c.ativa && c.semGasto >= 2 && ms.some(function (m) { return m.gasto > 0; })) al.push({ st: "late", txt: c.nome + " não gasta nada há " + (c.semGasto >= 14 ? "mais de 2 semanas" : c.semGasto + " dias") + ".", acao: "Confira se o saldo acabou, se o pagamento falhou ou se as campanhas foram pausadas." });
+    if (gAnt && dia >= 7 && prev > gAnt * 1.3) al.push({ st: "warn", txt: c.nome + ": no ritmo atual o mês fecha em " + vbBRL(prev, false) + ", " + Math.round((prev / gAnt - 1) * 100) + "% acima de " + vbMesNome(ant.mes, true) + " (" + vbBRL(gAnt, false) + ").", acao: "Se não foi planejado, reduza o orçamento diário das campanhas." });
+    if (!al.length && c.ativa) al.push({ st: "ok", txt: c.nome + (dura != null ? ": saldo para cerca de " + Math.floor(dura) + " dias." : ": rodando normalmente, " + vbBRL(media) + " por dia em média.") });
+    return { gMes: gMes, gAnt: gAnt, prev: prev, media: media, ref: ref, refNome: refNome, dura: dura, al: al, dia: dia, nDias: nDias, ant: ant };
+  }
+  function vbBarras(ms, hoje) {
+    if (!ms || !ms.length) return "";
+    var max = Math.max.apply(null, ms.map(function (m) { return m.gasto; })) || 1, w = 34, g = 10, H = 64, ym = hoje.slice(0, 7);
+    return '<svg class="vb-bars" viewBox="0 0 ' + (ms.length * (w + g) - g) + " " + (H + 16) + '" role="img" aria-label="Gasto por mês">' + ms.map(function (m, i) {
+      var h = Math.max(2, m.gasto / max * H), x = i * (w + g);
+      return '<g><title>' + vbMesNome(m.mes, true) + ": " + vbBRL(m.gasto) + '</title><rect x="' + x + '" y="' + (H - h) + '" width="' + w + '" height="' + h + '" rx="3" class="' + (m.mes === ym ? "on" : "") + '"></rect><text x="' + (x + w / 2) + '" y="' + (H + 13) + '" text-anchor="middle">' + vbMesNome(m.mes) + "</text></g>";
+    }).join("") + "</svg>";
+  }
+  function vbCard(c, L, hoje) {
+    if (c.erro) return '<article class="vb-card card"><header><span class="vb-plat ' + c.plataforma + '">' + VB_PLAT[c.plataforma] + "</span><h3>" + esc(c.nome) + '</h3></header><div class="banner warn">' + esc(c.erro) + "</div></article>";
+    var st = L.al.some(function (a) { return a.st === "late"; }) ? "late" : L.al.some(function (a) { return a.st === "warn"; }) ? "warn" : "ok";
+    var pill = !c.ativa ? '<span class="cn-pill late">' + esc(c.statusTxt) + "</span>" : st === "late" ? '<span class="cn-pill late">atenção</span>' : st === "warn" ? '<span class="cn-pill warn">fique de olho</span>' : '<span class="cn-pill ok">em dia</span>';
+    var hero;
+    if (L.ref != null) {
+      var cor = L.dura == null ? "" : L.dura <= 3 ? "c-late" : L.dura <= 7 ? "c-warn" : "c-ok";
+      hero = '<div class="vb-hero"><span class="lbl">' + esc(L.refNome) + '</span><b class="vb-big">' + vbBRL(L.ref) + '</b><span class="vb-dura ' + cor + '">' + (L.dura == null ? "sem gasto nos últimos 7 dias" : L.dura < 1 ? "acaba hoje no ritmo atual" : "dura cerca de " + Math.floor(L.dura) + (Math.floor(L.dura) === 1 ? " dia" : " dias") + " no ritmo atual") + "</span></div>";
+    } else {
+      hero = '<div class="vb-hero"><span class="lbl">Gasto em ' + vbMesNome(hoje.slice(0, 7), true) + '</span><b class="vb-big">' + vbBRL(L.gMes) + '</b><span class="vb-dura muted">' + (c.plataforma === "gads" ? "pagamento automático ou sem orçamento de conta: o saldo não aparece pela API" : c.devido != null ? "pós-pago · " + vbBRL(c.devido) + " a cobrar no próximo fechamento" : "saldo não informado pela Meta") + "</span></div>";
+    }
+    var lim = c.limite ? Math.min(100, (c.limite - (L.ref || 0)) / c.limite * 100) : null;
+    var mesPct = Math.min(100, L.dia / L.nDias * 100), gastoPct = L.prev ? Math.min(100, L.gMes / L.prev * 100) : 0;
+    var barra = lim != null ? '<div class="vb-track" title="Limite consumido"><i style="width:' + lim.toFixed(1) + '%"></i></div><small class="muted">' + vbBRL(c.limite - (L.ref || 0), false) + " de " + vbBRL(c.limite, false) + " do limite usados</small>"
+      : '<div class="vb-track" title="Gasto do mês contra a previsão"><i style="width:' + gastoPct.toFixed(1) + '%"></i><u style="left:' + mesPct.toFixed(1) + '%"></u></div><small class="muted">' + vbBRL(L.gMes, false) + " gastos · previsão de " + vbBRL(L.prev, false) + " até o fim do mês</small>";
+    var d = L.gAnt ? (L.gMes / (L.gAnt * L.dia / L.nDias) - 1) * 100 : null;
+    var stats = '<div class="vb-stats"><div><span>Hoje</span><b>' + vbBRL(c.hoje) + "</b></div><div><span>Média por dia</span><b>" + vbBRL(L.media) + '</b><small class="muted">últimos 7 dias</small></div><div><span>No mês</span><b>' + vbBRL(L.gMes) + "</b>" + (d != null && isFinite(d) ? '<small class="' + (Math.abs(d) < 10 ? "muted" : d > 0 ? "c-warn" : "c-ok") + '">' + (d > 0 ? "▲ " : "▼ ") + Math.abs(Math.round(d)) + "% vs " + vbMesNome(L.ant.mes) + "</small>" : "") + "</div></div>";
+    var pg = c.pagamento && c.saldo == null ? '<p class="vb-pg muted small">' + esc(c.pagamento) + "</p>" : c.plataforma === "meta" ? '<p class="vb-pg muted small">' + (c.prepago ? "Pré-paga · boleto ou Pix" : "Pós-paga · cartão") + "</p>" : "";
+    return '<article class="vb-card card vbs-' + st + '"><header><div><span class="vb-plat ' + c.plataforma + '">' + VB_PLAT[c.plataforma] + "</span>" + pill + "</div><h3>" + esc(c.nome) + "</h3>" + pg + "</header>" + hero + barra + stats +
+      '<div class="vb-hist"><span class="lbl">Últimos 6 meses</span>' + vbBarras(c.meses, hoje) + "</div>" +
+      '<footer><a class="btn small" href="' + esc(c.links.saldo) + '" target="_blank" rel="noopener">Adicionar saldo</a><a class="btn ghost small" href="' + esc(c.links.notas) + '" target="_blank" rel="noopener">Notas e faturas</a><a class="btn ghost small" href="' + esc(c.links.gerenciador) + '" target="_blank" rel="noopener">Abrir ' + (c.plataforma === "meta" ? "Gerenciador" : "Google Ads") + "</a></footer></article>";
+  }
+  function renderIndVerba(el, segHTML) {
+    var hoje = (vbF.dados.meta && vbF.dados.meta.hoje) || (vbF.dados.gads && vbF.dados.gads.hoje) || iso(today());
+    var todas = [].concat((vbF.dados.meta && vbF.dados.meta.contas) || [], (vbF.dados.gads && vbF.dados.gads.contas) || []);
+    var vis = todas.filter(function (c) { return vbF.plat === "todas" || c.plataforma === vbF.plat; });
+    var lidas = vis.map(function (c) { return { c: c, L: c.erro ? null : vbLer(c, hoje) }; });
+    var ok = lidas.filter(function (x) { return x.L; });
+    var soma = function (f) { return ok.reduce(function (t, x) { return t + (f(x) || 0); }, 0); };
+    var ym = hoje.slice(0, 7);
+    var head = '<div class="view-head"><div><div class="eyebrow">Indicadores</div><h2>Verba de mídia</h2><p class="muted">Saldo, limite e gasto de cada conta de anúncios, com aviso antes de a verba acabar. Cada conta continua com o seu próprio pagamento.</p></div>' +
+      '<div class="row"><div class="seg" role="group" aria-label="Plataforma">' + [["todas", "Todas"], ["meta", "Meta"], ["gads", "Google"]].map(function (p) { return '<button data-vbplat="' + p[0] + '" aria-pressed="' + (vbF.plat === p[0]) + '">' + p[1] + "</button>"; }).join("") + '</div><button class="btn ghost small" id="vbAtualizar">Atualizar</button></div></div>' +
+      '<div class="ind-bar">' + segHTML + '<span class="ga-stamp">' + (vbF.em ? "Atualizado às " + vbF.em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "") + "</span></div>";
+    var avisos = ["meta", "gads"].filter(function (p) { return vbF.err[p] && (vbF.plat === "todas" || vbF.plat === p); }).map(function (p) {
+      var e = vbF.err[p]; return '<div class="banner warn"><b>' + (p === "meta" ? "Meta" : "Google Ads") + ":</b> " + esc(e.erro === "config" ? (p === "meta" ? "falta conectar o Meta (META_TOKEN na Netlify)." : "falta conectar o Google Ads.") : e.msg || "não respondeu.") + "</div>";
+    }).join("");
+    var body;
+    if (!vis.length) body = avisos + '<div class="empty">' + (vbF.busy || (!vbF.dados.meta && !vbF.dados.gads && !vbF.err.meta && !vbF.err.gads) ? "Buscando saldo e gasto das contas…" : "Nenhuma conta de anúncios encontrada.") + "</div>";
+    else {
+      var al = []; ok.forEach(function (x) { al = al.concat(x.L.al); });
+      var at = al.filter(function (a) { return a.st !== "ok"; }).sort(function (a, b) { return (a.st === "late" ? 0 : 1) - (b.st === "late" ? 0 : 1); }), bem = al.filter(function (a) { return a.st === "ok"; });
+      var ic = { ok: "▲", warn: "!", late: "▼" };
+      var li = function (a) { return '<li class="ga-res-i st-' + a.st + '"><span class="ga-res-ic" aria-hidden="true">' + ic[a.st] + "</span><div><p>" + esc(a.txt) + "</p>" + (a.acao ? '<p class="muted small">' + esc(a.acao) + "</p>" : "") + "</div></li>"; };
+      var resumo = '<section class="card pad ind-box ga-res"><div class="ind-box-h"><div><div class="eyebrow">Leitura de hoje</div><h3 class="ga-res-h">' + (at.length ? (at.length === 1 ? "1 conta pede atenção" : at.length + " pontos pedem atenção") : "Todas as contas com verba em dia") + '</h3></div></div><div class="ga-res-grid vb-res-grid"><div class="ga-res-col"><h4>Precisa de atenção' + (at.length ? " <span>" + at.length + "</span>" : "") + "</h4>" + (at.length ? "<ul>" + at.map(li).join("") + "</ul>" : '<p class="muted small">Nenhum saldo acabando nem conta parada.</p>') + '</div><div class="ga-res-col"><h4>Em dia' + (bem.length ? " <span>" + bem.length + "</span>" : "") + "</h4>" + (bem.length ? "<ul>" + bem.map(li).join("") + "</ul>" : '<p class="muted small">—</p>') + "</div></div>" +
+        '<p class="hint">Alertas: saldo para 3 dias ou menos (vermelho) ou 7 dias (amarelo), conta sem gastar há 2 dias ou mais e mês caminhando para fechar 30% acima do anterior. O ritmo usa a média dos últimos 7 dias completos.</p></section>';
+      var comSaldo = ok.filter(function (x) { return x.L.ref != null; });
+      var kpi = function (l, v, s) { return '<div class="vb-kpi card"><span class="lbl">' + l + '</span><b>' + v + "</b>" + (s ? "<small class=\"muted\">" + s + "</small>" : "") + "</div>"; };
+      var gMes = soma(function (x) { return x.L.gMes; }), gAnt = soma(function (x) { return x.L.gAnt; }), prev = soma(function (x) { return x.L.prev; });
+      var kpis = '<div class="vb-kpis">' + kpi("Gasto em " + vbMesNome(ym, true), vbBRL(gMes), "até hoje, todas as contas") + kpi("Previsão do mês", vbBRL(prev, false), "no ritmo dos últimos 7 dias") + kpi("Mês passado", vbBRL(gAnt, false), gAnt ? (prev > gAnt ? "▲ " : "▼ ") + Math.abs(Math.round((prev / gAnt - 1) * 100)) + "% na previsão" : "") + kpi("Saldo disponível", comSaldo.length ? vbBRL(soma(function (x) { return x.L.ref; })) : "—", comSaldo.length ? "em " + comSaldo.length + (comSaldo.length === 1 ? " conta" : " contas") + " com saldo informado" : "nenhuma conta informa saldo") + "</div>";
+      var cards = '<div class="vb-grid">' + lidas.map(function (x) { return vbCard(x.c, x.L, hoje); }).join("") + "</div>";
+      var meses = []; ok.forEach(function (x) { (x.c.meses || []).forEach(function (m) { if (meses.indexOf(m.mes) < 0) meses.push(m.mes); }); }); meses.sort();
+      var tab = meses.length ? '<section class="card pad ind-box"><div class="ind-box-h"><div><div class="eyebrow">Por período</div><h3>Gasto por mês</h3></div></div><div class="tbl-wrap"><table class="tbl vb-tbl"><thead><tr><th>Conta</th>' + meses.map(function (m) { return '<th class="r">' + vbMesNome(m) + "/" + m.slice(2, 4) + "</th>"; }).join("") + '<th class="r">Total</th></tr></thead><tbody>' +
+        ok.map(function (x) { var t = 0; return '<tr><td><span class="vb-plat sm ' + x.c.plataforma + '">' + VB_PLAT[x.c.plataforma] + "</span> " + esc(x.c.nome) + "</td>" + meses.map(function (m) { var r = (x.c.meses || []).find(function (y) { return y.mes === m; }), v = r ? r.gasto : 0; t += v; return '<td class="r' + (m === ym ? " on" : "") + '">' + (v ? vbBRL(v, false) : "—") + "</td>"; }).join("") + '<td class="r"><b>' + vbBRL(t, false) + "</b></td></tr>"; }).join("") +
+        '<tr class="tot"><td>Total</td>' + meses.map(function (m) { var v = ok.reduce(function (t, x) { var r = (x.c.meses || []).find(function (y) { return y.mes === m; }); return t + (r ? r.gasto : 0); }, 0); return '<td class="r' + (m === ym ? " on" : "") + '"><b>' + vbBRL(v, false) + "</b></td>"; }).join("") + '<td class="r"><b>' + vbBRL(ok.reduce(function (t, x) { return t + (x.c.meses || []).reduce(function (a, y) { return a + y.gasto; }, 0); }, 0), false) + "</b></td></tr></tbody></table></div><p class=\"hint\">O mês atual vai até hoje. Valores sem impostos, como o Meta e o Google informam.</p></section>" : "";
+      body = avisos + resumo + kpis + cards + tab +
+        '<p class="hint">Boleto e Pix se geram no próprio Meta ou Google: o botão <b>Adicionar saldo</b> abre a tela certa de cada conta. As notas ficam em <b>Notas e faturas</b>.</p>';
+    }
+    el.innerHTML = head + body;
+    $$("[data-insec]", el).forEach(function (b) { b.onclick = function () { indF.sec = b.dataset.insec; LS.set("indSec", indF.sec); renderIndicadores(); }; });
+    $$("[data-vbplat]", el).forEach(function (b) { b.onclick = function () { vbF.plat = b.dataset.vbplat; LS.set("vbPlat", vbF.plat); renderIndicadores(); }; });
+    $("#vbAtualizar").onclick = function () { vbLoad(true); toast("Atualizando…"); };
+    if (!vbF.em && !vbF.busy) vbLoad();
   }
 
 
