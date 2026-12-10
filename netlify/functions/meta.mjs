@@ -13,9 +13,10 @@
 
    GET /api/meta?parte=contas
    GET /api/meta?parte=instagram&conta=<id do IG>&dias=28
-   GET /api/meta?parte=anuncios&conta=act_<id>&dias=28 */
+   GET /api/meta?parte=anuncios&conta=act_<id>&dias=28
+   GET /api/meta?parte=verba          saldo, limite e gasto de todas as contas de anúncios */
 
-import { portaria, periodos, somaDias, DIAS_OK } from "../lib/acesso.mjs";
+import { portaria, periodos, somaDias, hojeISO, DIAS_OK } from "../lib/acesso.mjs";
 
 const V = process.env.META_API_VERSION || "v24.0";
 const GRAPH = "https://graph.facebook.com/" + V + "/";
@@ -244,9 +245,55 @@ async function anuncios(act, dias) {
   };
 }
 
+/* ---------- verba: saldo, limite e gasto de cada conta de anúncios ---------- */
+const STATUS_CONTA = { 1: "ativa", 2: "desativada", 3: "pagamento pendente", 7: "em análise de risco", 8: "acerto pendente", 9: "em período de carência", 100: "encerrando", 101: "encerrada", 201: "ativa", 202: "encerrada" };
+function valorBR(txt) { // "Saldo disponível (R$1.234,56 BRL)" ou "(R$1,234.56 BRL)" → 1234.56
+  const m = String(txt || "").match(/R\$\s*([\d.,]+)/); if (!m) return null;
+  let s = m[1]; const d = s.lastIndexOf("."), c = s.lastIndexOf(",");
+  s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  const n = Number(s); return isNaN(n) ? null : n;
+}
+const mesesAtras = (iso, n) => { const d = new Date(iso.slice(0, 7) + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 10); };
+async function verbaConta(act, nome) {
+  const hoje = hojeISO(), ini = hoje.slice(0, 8) + "01", ontem = somaDias(hoje, -1);
+  const [c, mes, dia] = await Promise.all([
+    graph(act, { fields: "name,currency,account_status,disable_reason,amount_spent,spend_cap,balance,is_prepay_account,funding_source_details" }),
+    tenta(graph(act + "/insights", { fields: "spend", time_range: { since: mesesAtras(hoje, 5), until: hoje }, time_increment: "monthly", level: "account" }), { data: [] }),
+    tenta(graph(act + "/insights", { fields: "spend", time_range: { since: somaDias(hoje, -14), until: hoje }, time_increment: 1, level: "account", limit: 40 }), { data: [] })
+  ]);
+  const cent = (v) => (v == null || v === "" ? null : Number(v) / 100);
+  const fs = c.funding_source_details || {}, txt = fs.display_string || "";
+  const prepago = !!c.is_prepay_account;
+  const porDia = Object.fromEntries((dia.data || []).map((r) => [r.date_start, Number(r.spend) || 0]));
+  const ult7 = Array.from({ length: 7 }, (_, i) => porDia[somaDias(ontem, -i)] || 0);
+  let semGasto = 0; for (let i = 0; i < 14; i++) { if (porDia[somaDias(hoje, -i)]) break; semGasto++; }
+  const limite = cent(c.spend_cap), gastoTotal = cent(c.amount_spent);
+  const saldo = prepago ? valorBR(txt) : null;
+  return {
+    plataforma: "meta", id: act, nome: nome || c.name, moeda: c.currency, prepago,
+    status: c.account_status, statusTxt: STATUS_CONTA[c.account_status] || "status " + c.account_status, ativa: c.account_status === 1 || c.account_status === 201,
+    pagamento: txt || null, saldo,
+    devido: !prepago ? cent(c.balance) : null, // pós-pago: o que já foi gasto e ainda vai ser cobrado
+    limite: limite || null, restanteLimite: limite ? Math.max(0, limite - (gastoTotal || 0)) : null,
+    hoje: porDia[hoje] || 0, media7: ult7.reduce((a, b) => a + b, 0) / 7, semGasto: semGasto >= 14 ? 14 : semGasto,
+    meses: (mes.data || []).map((r) => ({ mes: r.date_start.slice(0, 7), gasto: Number(r.spend) || 0 })),
+    links: {
+      saldo: "https://business.facebook.com/billing_hub/accounts/details/?asset_id=" + act.replace("act_", ""),
+      notas: "https://business.facebook.com/billing_hub/payment_activity/?asset_id=" + act.replace("act_", ""),
+      gerenciador: "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=" + act.replace("act_", "")
+    }
+  };
+}
+async function verba() {
+  const c = await guardado("contas", 30 * 60e3, contas);
+  const r = await Promise.all(c.anuncios.map((x) => verbaConta(x.id, x.nome).catch((e) => ({ plataforma: "meta", id: x.id, nome: x.nome, erro: String(e.message || e) }))));
+  return { hoje: hojeISO(), contas: r };
+}
+
 export default (req) => portaria(req, process.env.META_TOKEN ? null : "Falta o META_TOKEN nas variáveis da Netlify.", async (url) => {
   const parte = url.searchParams.get("parte"), conta = String(url.searchParams.get("conta") || "").trim(), dias = DIAS_OK(url.searchParams.get("dias"));
   if (parte === "contas") return guardado("contas", 30 * 60e3, contas);
+  if (parte === "verba") return guardado("verba", 5 * 60e3, verba);
   if (!/^(act_)?\d{5,25}$/.test(conta)) throw new Error("Escolha uma conta.");
   if (parte === "instagram") { await confere("instagram", conta); return guardado("ig|" + conta + "|" + dias, 5 * 60e3, () => instagram(conta, dias)); }
   if (parte === "anuncios") { await confere("anuncios", conta); return guardado("ads|" + conta + "|" + dias, 5 * 60e3, () => anuncios(conta, dias)); }

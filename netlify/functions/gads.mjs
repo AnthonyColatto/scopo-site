@@ -13,9 +13,10 @@
                               Sem ela, a função lista as contas que o login enxerga.
 
    GET /api/gads?parte=contas
-   GET /api/gads?parte=dados&conta=1234567890&dias=28 */
+   GET /api/gads?parte=dados&conta=1234567890&dias=28
+   GET /api/gads?parte=verba        orçamento da conta e gasto de todas as contas */
 
-import { portaria, periodos, DIAS_OK } from "../lib/acesso.mjs";
+import { portaria, periodos, somaDias, hojeISO, DIAS_OK } from "../lib/acesso.mjs";
 
 const VERSOES = process.env.GADS_API_VERSION ? [process.env.GADS_API_VERSION] : ["v25", "v26", "v24", "v23"];
 let versao = null; // a primeira que responder fica guardada
@@ -121,6 +122,41 @@ async function dados(cid, dias) {
   };
 }
 
+/* ---------- verba: limite (orçamento da conta) e gasto ---------- */
+const mesesAtras = (iso, n) => { const d = new Date(iso.slice(0, 7) + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 10); };
+async function verbaConta(cid, nome) {
+  const hoje = hojeISO(), ontem = somaDias(hoje, -1);
+  const [cli, mes, dia, orc] = await Promise.all([
+    gaql(cid, "SELECT customer.descriptive_name, customer.currency_code, customer.status FROM customer LIMIT 1"),
+    gaql(cid, "SELECT segments.month, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '" + mesesAtras(hoje, 5) + "' AND '" + hoje + "'"),
+    gaql(cid, "SELECT segments.date, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '" + somaDias(hoje, -14) + "' AND '" + hoje + "'"),
+    gaql(cid, "SELECT account_budget.status, account_budget.name, account_budget.approved_spending_limit_micros, account_budget.approved_spending_limit_type, account_budget.adjusted_spending_limit_micros, account_budget.amount_served_micros, account_budget.approved_end_date_time FROM account_budget WHERE account_budget.status = 'APPROVED'").catch(() => [])
+  ]);
+  const c = (cli[0] && cli[0].customer) || {};
+  const porDia = {}; dia.forEach((r) => { porDia[r.segments.date] = micros(r.metrics.costMicros); });
+  const ult7 = Array.from({ length: 7 }, (_, i) => porDia[somaDias(ontem, -i)] || 0);
+  let semGasto = 0; for (let i = 0; i < 14; i++) { if (porDia[somaDias(hoje, -i)]) break; semGasto++; }
+  const meses = {}; mes.forEach((r) => { const m = String(r.segments.month).slice(0, 7); meses[m] = (meses[m] || 0) + micros(r.metrics.costMicros); });
+  // orçamento da conta ativo agora: limite aprovado (ou ajustado) menos o que já foi veiculado
+  const b = orc.map((r) => r.accountBudget).filter((x) => x && (!x.approvedEndDateTime || x.approvedEndDateTime >= hoje))[0];
+  const lim = b ? (b.adjustedSpendingLimitMicros != null ? micros(b.adjustedSpendingLimitMicros) : b.approvedSpendingLimitMicros != null ? micros(b.approvedSpendingLimitMicros) : null) : null;
+  const servido = b ? micros(b.amountServedMicros) : null;
+  const ativa = c.status == null || c.status === "ENABLED";
+  return {
+    plataforma: "gads", id: cid, nome: nome || c.descriptiveName || cid, moeda: c.currencyCode || "BRL",
+    status: c.status || "ENABLED", statusTxt: { ENABLED: "ativa", SUSPENDED: "suspensa", CANCELED: "cancelada", CLOSED: "encerrada" }[c.status] || "ativa", ativa,
+    pagamento: b ? (b.name || "Orçamento da conta") : null,
+    saldo: lim != null ? Math.max(0, lim - (servido || 0)) : null, limite: lim, servido,
+    hoje: porDia[hoje] || 0, media7: ult7.reduce((a, x) => a + x, 0) / 7, semGasto: semGasto >= 14 ? 14 : semGasto,
+    meses: Object.keys(meses).sort().map((m) => ({ mes: m, gasto: meses[m] })),
+    links: {
+      saldo: "https://ads.google.com/aw/billing/summary?__e=" + cid,
+      notas: "https://ads.google.com/aw/billing/documents?__e=" + cid,
+      gerenciador: "https://ads.google.com/aw/overview?__e=" + cid
+    }
+  };
+}
+
 const FALTA = ["GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"].filter((k) => !process.env[k]);
 const cache = new Map();
 export default (req) => portaria(req, FALTA.length ? "Faltam nas variáveis da Netlify: " + FALTA.join(", ") + "." : null, async (url) => {
@@ -129,7 +165,13 @@ export default (req) => portaria(req, FALTA.length ? "Faltam nas variáveis da N
   if (c && Date.now() - c.t < (parte === "contas" ? 30 : 5) * 60e3) return c.v;
   let v;
   if (parte === "contas") v = await contas();
-  else {
+  else if (parte === "verba") {
+    const vc = cache.get("verba"); if (vc && Date.now() - vc.t < 5 * 60e3) return vc.v;
+    if (!cache.get("contas")) cache.set("contas", { t: Date.now(), v: await contas() });
+    const lista = cache.get("contas").v.contas;
+    v = { hoje: hojeISO(), contas: await Promise.all(lista.map((x) => verbaConta(x.id, x.nome).catch((e) => ({ plataforma: "gads", id: x.id, nome: x.nome, erro: String(e.message || e) })))) };
+    cache.set("verba", { t: Date.now(), v }); return v;
+  } else {
     if (!cache.get("contas")) cache.set("contas", { t: Date.now(), v: await contas() });
     const lista = cache.get("contas").v.contas;
     if (!lista.some((x) => x.id === cid)) throw new Error("Escolha uma conta do Google Ads.");
