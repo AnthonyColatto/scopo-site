@@ -32,7 +32,7 @@ function erroMeta(e, status) {
 async function graph(caminho, params) {
   const u = new URL(caminho.startsWith("http") ? caminho : GRAPH + caminho);
   Object.entries(params || {}).forEach(([k, v]) => { if (v != null) u.searchParams.set(k, typeof v === "object" ? JSON.stringify(v) : v); });
-  u.searchParams.set("access_token", process.env.META_TOKEN);
+  u.searchParams.set("access_token", String(process.env.META_TOKEN).trim().replace(/^["']|["']$/g, ""));
   const r = await fetch(u);
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.error) { const err = new Error(erroMeta(d.error, r.status)); err.meta = d.error; throw err; }
@@ -64,10 +64,13 @@ async function contas() {
       anuncios: fixas.filter((c) => c.ads).map((c) => ({ id: c.ads, nome: c.nome }))
     };
   }
+  const erros = [];
+  const pega = (p) => p.catch((e) => { erros.push(e.message); return { data: [] }; });
   const [ads, pags] = await Promise.all([
-    tenta(graph("me/adaccounts", { fields: "name,account_status,currency", limit: 100 }), { data: [] }),
-    tenta(graph("me/accounts", { fields: "name,instagram_business_account{id,username}", limit: 100 }), { data: [] })
+    pega(graph("me/adaccounts", { fields: "name,account_status,currency", limit: 100 })),
+    pega(graph("me/accounts", { fields: "name,instagram_business_account{id,username}", limit: 100 }))
   ]);
+  if (!(ads.data || []).length && !(pags.data || []).length && erros.length) throw new Error(erros[0]); // sem nada e com erro: mostra o motivo em vez de "nenhuma conta"
   return {
     instagram: (pags.data || []).filter((p) => p.instagram_business_account).map((p) => ({ id: p.instagram_business_account.id, nome: p.name + " · @" + p.instagram_business_account.username })),
     anuncios: (ads.data || []).filter((a) => a.account_status !== 101).map((a) => ({ id: a.id, nome: a.name }))
