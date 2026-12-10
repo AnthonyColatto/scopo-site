@@ -260,7 +260,10 @@ const mesesAtras = (iso, n) => { const d = new Date(iso.slice(0, 7) + "-01T12:00
 async function verbaConta(act, nome) {
   const hoje = hojeISO(), ini = hoje.slice(0, 8) + "01", ontem = somaDias(hoje, -1);
   const [c, mes, dia] = await Promise.all([
-    graph(act, { fields: "name,currency,account_status,disable_reason,amount_spent,spend_cap,balance,is_prepay_account,funding_source_details" }),
+    // os campos de pagamento exigem mais que "Ver desempenho": pede em degraus para o resto não cair junto
+    graph(act, { fields: "name,currency,account_status,disable_reason,amount_spent,spend_cap,balance,is_prepay_account,funding_source_details" })
+      .catch(() => graph(act, { fields: "name,currency,account_status,amount_spent,spend_cap,balance,is_prepay_account" }).then((x) => Object.assign(x, { _semPagto: true })))
+      .catch(() => graph(act, { fields: "name,currency,account_status" }).then((x) => Object.assign(x, { _semPagto: true, _semSaldo: true }))),
     tenta(graph(act + "/insights", { fields: "spend", time_range: { since: mesesAtras(hoje, 5), until: hoje }, time_increment: "monthly", level: "account" }), { data: [] }),
     tenta(graph(act + "/insights", { fields: "spend", time_range: { since: somaDias(hoje, -14), until: hoje }, time_increment: 1, level: "account", limit: 40 }), { data: [] })
   ]);
@@ -275,7 +278,7 @@ async function verbaConta(act, nome) {
   return {
     plataforma: "meta", id: act, nome: nome || c.name, moeda: c.currency, prepago,
     status: c.account_status, statusTxt: STATUS_CONTA[c.account_status] || "status " + c.account_status, ativa: c.account_status === 1 || c.account_status === 201,
-    pagamento: txt || null, saldo,
+    pagamento: txt || null, saldo, semPermissao: !!c._semSaldo || (!!c._semPagto && prepago),
     devido: !prepago ? cent(c.balance) : null, // pós-pago: o que já foi gasto e ainda vai ser cobrado
     limite: limite || null, restanteLimite: limite ? Math.max(0, limite - (gastoTotal || 0)) : null,
     hoje: porDia[hoje] || 0, media7: ult7.reduce((a, b) => a + b, 0) / 7, semGasto: semGasto >= 14 ? 14 : semGasto,
