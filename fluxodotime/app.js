@@ -5190,7 +5190,7 @@
       var cor = L.dura == null ? "" : L.dura <= 3 ? "c-late" : L.dura <= 7 ? "c-warn" : "c-ok";
       hero = '<div class="vb-hero"><span class="lbl">' + esc(L.refNome) + '</span><b class="vb-big">' + vbBRL(L.ref) + '</b><span class="vb-dura ' + cor + '">' + (L.dura == null ? "sem gasto nos últimos 7 dias" : L.dura < 1 ? "acaba hoje no ritmo atual" : "dura cerca de " + Math.floor(L.dura) + (Math.floor(L.dura) === 1 ? " dia" : " dias") + " no ritmo atual") + "</span></div>";
     } else {
-      hero = '<div class="vb-hero"><span class="lbl">Gasto em ' + vbMesNome(hoje.slice(0, 7), true) + '</span><b class="vb-big">' + vbBRL(L.gMes) + '</b><span class="vb-dura muted">' + (c.plataforma === "gads" ? "pagamento automático ou sem orçamento de conta: o saldo não aparece pela API" : c.devido != null ? "pós-pago · " + vbBRL(c.devido) + " a cobrar no próximo fechamento" : "saldo não informado pela Meta") + "</span></div>";
+      hero = '<div class="vb-hero"><span class="lbl">Gasto em ' + vbMesNome(hoje.slice(0, 7), true) + '</span><b class="vb-big">' + vbBRL(L.gMes) + '</b><span class="vb-dura muted">' + (c.plataforma === "gads" ? "pagamento automático ou sem orçamento de conta: o saldo não aparece pela API" : c.semPermissao ? "para ver o saldo aqui, o Usuário do sistema precisa de \u201cGerenciar contas de anúncios\u201d nesta conta" : c.devido != null ? "pós-pago · " + vbBRL(c.devido) + " a cobrar no próximo fechamento" : "saldo não informado pela Meta") + "</span></div>";
     }
     var lim = c.limite ? Math.min(100, (c.limite - (L.ref || 0)) / c.limite * 100) : null;
     var mesPct = Math.min(100, L.dia / L.nDias * 100), gastoPct = L.prev ? Math.min(100, L.gMes / L.prev * 100) : 0;
