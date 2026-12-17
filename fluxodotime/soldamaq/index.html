@@ -2864,6 +2864,56 @@ function newPiece(fmt, o={}){
   const F0=FMTS[fmt];
   return Object.assign({ id:'d'+uid(), name:F0.label, fmt, unit:F0.unit, w:F0.w, h:F0.h, offers:[], layers:[], look:defLook(fmt) }, o);
 }
+/* ---------- modelo institucional · Cartaz de Ofertas Soldamaq ----------
+   Arte oficial do cartaz (Illustrator, A4 com 5 mm de sangria) separada em duas camadas:
+   moldura atrás das ofertas e mascote por cima. Vale para A5, A4 e A3 (mesma proporção: em mm de desenho
+   todos medem 210 × 297). As ofertas entram no quadro branco (area). Os arquivos ficam em modelos/ e entram
+   no projeto como assets de id fixo, então o projeto salvo abre igual em qualquer máquina. */
+const INST_FMTS=['a4','a5','a3'];
+const INST=[
+  { id:'inst1', name:'Cartaz de Ofertas · moldura amarela', fundo:'modelos/cartaz-ofertas-1-fundo.jpg', masc:'modelos/cartaz-ofertas-1-mascote.png',
+    mbox:{x:2.08,y:180.42,w:89.99,h:121.62}, res:{x:0,y:178,w:63,h:80}, braco:{x:0,y:233,w:92,h:30}, area:{x:13.2,y:51,w:183.8,h:195.2} },
+  { id:'inst2', name:'Cartaz de Ofertas · moldura verde', fundo:'modelos/cartaz-ofertas-2-fundo.jpg', masc:'modelos/cartaz-ofertas-2-mascote.png',
+    mbox:{x:4.35,y:180.69,w:47.44,h:72.46}, res:{x:0,y:178,w:43,h:80}, area:{x:13.2,y:46,w:183.8,h:203.2} },
+];
+const INST_LSK='soldamaq-visual-cartaz';
+const instModel = id => INST.find(m=>m.id===id) || null;
+const instPadrao = () => { const v=localStorage.getItem(INST_LSK); return v==='editor' ? null : (instModel(v)||INST[0]); };
+const INST_ARQ={};
+function instIds(m){ return { fundo:m.id+'_fundo', masc:m.id+'_mascote' }; }
+async function instGarante(m){
+  if(typeof m==='string') m=instModel(m); if(!m) return false; const ids=instIds(m);
+  const busca=async (u,id)=>{ if(ASSETS[id]) return; if(!INST_ARQ[u]) INST_ARQ[u]=fetch(u).then(r=>{ if(!r.ok) throw new Error(u); return r.blob(); }).then(b=>new Promise((ok,er)=>{ const fr=new FileReader(); fr.onload=()=>ok(fr.result); fr.onerror=er; fr.readAsDataURL(b); }));
+    try{ ASSETS[id]=await INST_ARQ[u]; }catch(e){ delete INST_ARQ[u]; throw e; } };
+  await Promise.all([busca(m.fundo,ids.fundo), busca(m.masc,ids.masc)]); return true;
+}
+function instLook(m, fmt){
+  const L=defLook(fmt), ids=instIds(m);
+  L.head.on=false; L.foot.on=false; L.selo.on=false;
+  L.bmode='cor'; L.grad=false; L.bg='#ffffff'; L.bgImg=null; L.pad=5; L.gap=4;
+  L.card.bg='transparent'; L.card.radius=0;
+  L.area=clone(m.area);
+  L.art={ model:m.id, img:ids.fundo, box:{x:-5,y:-5,w:220,h:307}, top:ids.masc, tbox:clone(m.mbox), res:clone(m.res), braco:m.braco?clone(m.braco):null, mascote:true };
+  return L;
+}
+// aplica o modelo numa peça (só cartaz A5/A4/A3); mantém as ofertas
+async function instAplica(p, m){ if(!INST_FMTS.includes(p.fmt)) return false; await instGarante(m); p.look=instLook(m,p.fmt); return true; }
+// peça com arte cujo asset sumiu (projeto antigo, reset): busca de novo e redesenha
+function instFalta(p){ const a=p.look&&p.look.art; return !!(a && (!ASSETS[a.img] || !ASSETS[a.top])); }
+function instRepara(){ const ms=new Set(P.dd.pieces.filter(instFalta).map(p=>p.look.art.model)); if(!ms.size) return;
+  Promise.all([...ms].map(id=>instGarante(id).catch(()=>false))).then(()=>{ if(ui.mode==='dd') ddRenderAll(); }); }
+
+// com 2+ ofertas, a fileira que encosta no mascote se redistribui à direita dele (1 oferta: o cartão já deixa o canto livre)
+function livraMascote(cells, rv, gap, braco){
+  const bate=c=>c.x<rv.x+rv.w && c.y+c.h>rv.y && c.y<rv.y+rv.h;
+  const rows={}; cells.forEach(c=>{ const k=Math.round(c.y*10); (rows[k]=rows[k]||[]).push(c); });
+  Object.values(rows).forEach(row=>{ if(!row.some(bate)) return; row.sort((a,b)=>a.x-b.x);
+    const x1=Math.max(...row.map(c=>c.x+c.w)), x0=Math.max(row[0].x, rv.x+rv.w+gap), w=(x1-x0-gap*(row.length-1))/row.length;
+    if(w<20) return; row.forEach((c,i)=>{ c.x=x0+i*(w+gap); c.w=w; }); });
+  // braço aberto (moldura amarela): a oferta que fica em cima dele perde só a faixa de baixo
+  if(braco) cells.forEach(c=>{ if(c.x<braco.x+braco.w && c.y+c.h>braco.y){ const h=braco.y-gap/2-c.y; if(h>=c.h*0.75) c.h=h; } });
+  return cells;
+}
 function offerOf(it){ return { id:'o'+uid(), ref:it.id, snap:clone(it), ov:{} }; }
 
 /* ---------- produto vivo, snapshot e ajustes ---------- */
@@ -2905,7 +2955,7 @@ function ddLayout(p){
   if(L.foot.on && L.foot.h>0){ R.foot={x:0,y:H-L.foot.h,w:W,h:L.foot.h}; bot=H-L.foot.h; }
   if(FMTS[p.fmt].slot && L.slot.on){ const sw=Math.min(L.slot.w, W*0.45); if(L.slot.side==='left'){ R.slot={x:0,y:top,w:sw,h:bot-top}; left=sw; } else { R.slot={x:W-sw,y:top,w:sw,h:bot-top}; right=W-sw; } }
   const pad=L.pad, gap=L.gap;
-  const a={x:left+pad, y:top+pad, w:right-left-2*pad, h:bot-top-2*pad}; R.area=a;
+  const a = L.area ? {x:L.area.x+pad, y:L.area.y+pad, w:L.area.w-2*pad, h:L.area.h-2*pad} : {x:left+pad, y:top+pad, w:right-left-2*pad, h:bot-top-2*pad}; R.area=a;
   const n=p.offers.length;
   if(!n){ R.cells=[]; return R; }
   if(L.layout==='destaque' && n>=2){
@@ -2914,6 +2964,7 @@ function ddLayout(p){
   } else if(L.layout==='lista'){
     R.cells=gridCells(n,a,gap,1);
   } else R.cells=gridCells(n,a,gap,L.cols);
+  if(L.art && L.art.res && L.art.mascote!==false && n>=2) R.cells=livraMascote(R.cells, L.art.res, gap, L.art.braco);
   return R;
 }
 function seloPos(p,R){
@@ -2938,6 +2989,8 @@ function renderPiece(p, opts={}){
   const root=el('div',{class:'sp-root dd-root',style:{width:R.W*MM+'px',height:R.H*MM+'px',fontFamily:ff(P.font)}});
   const at=(r,ex={})=>Object.assign({position:'absolute',left:r.x*MM+'px',top:r.y*MM+'px',width:r.w*MM+'px',height:r.h*MM+'px'},ex);
   root.append(el('div',{class:'pg',style:{left:-B+'px',top:-B+'px',width:(R.W*MM+2*B)+'px',height:(R.H*MM+2*B)+'px',background:bgCSS(L)}}));
+  if(L.art && asset(L.art.img)) root.append(el('div',{class:'dd-art',style:at(L.art.box,{background:`url(${asset(L.art.img)}) 0 0/100% 100% no-repeat`,zIndex:1,pointerEvents:'none'})}));
+  else if(L.art && edit) instRepara();
   const lyr=(l)=>{ const d=renderLayer(l,'export'); if(edit&&DD.sel&&DD.sel.kind==='layer'&&DD.sel.id===l.id){ d.classList.add('sel'); d.append(el('div',{class:'handle'})); } return d; };
   p.layers.filter(l=>l.z==='back').forEach(l=>root.append(lyr(l)));
   // cabeçalho
@@ -2977,6 +3030,7 @@ function renderPiece(p, opts={}){
     if(edit && !ddFindProd(o.ref)) wrap.append(el('div',{class:'dd-unlink',title:tbw('O produto saiu do tabloide','O produto saiu do cadastro')+': a peça usa a última versão guardada'},tbw('fora do tabloide','fora do cadastro')));
     root.append(wrap); });
   if(edit && !p.offers.length){ const a=R.area; root.append(el('div',{class:'cell-ph dd-add',style:at(a,{fontSize:'15px',flexDirection:'column',gap:'8px'})}, el('b',{},tbw('+ Escolher ofertas do tabloide','+ Escolher produtos')))); }
+  if(L.art && L.art.mascote!==false && asset(L.art.top)) root.append(el('div',{class:'dd-art',style:at(L.art.tbox,{background:`url(${asset(L.art.top)}) 0 0/100% 100% no-repeat`,zIndex:20,pointerEvents:'none'})}));
   // selo
   if(L.selo.on){ const s=L.selo, sp=seloPos(p,R); const sel=edit&&DD.sel&&DD.sel.kind==='selo';
     const d=el('div',{class:'dsel'+(sel?' sel':''),style:at(sp,{transform:`rotate(${s.rot||0}deg)`,zIndex:35})});
@@ -3091,17 +3145,22 @@ function ddNewModal(pre=[]){
   const drawF=()=>{ cards.innerHTML=''; Object.entries(FMTS).forEach(([k,f])=>{ const ar=f.w/f.h; const bw=ar>=1?54:54*ar, bh=ar>=1?54/ar:54;
     cards.append(el('button',{class:'dd-fmt'+(sel.has(k)?' on':''),onclick:()=>{ sel.has(k)?sel.delete(k):sel.add(k); drawF(); }}, el('i',{style:{width:bw+'px',height:bh+'px'}}), el('b',{},f.label), el('small',{}, k==='faixa'?'4 × 1 m · 1 a 5 ofertas + selo':f.unit==='px'?`${f.w} × ${f.h} px`:k==='custom'?'você define':`${f.w} × ${f.h} mm`), sel.has(k)&&extra[k]?el('div',{onclick:e=>e.stopPropagation(),style:{width:'100%',marginTop:'6px'}},extra[k]):null)); }); };
   drawF();
+  const vis=el('select',{class:'inp',style:{width:'auto'}}, ...INST.map(x=>el('option',{value:x.id},x.name)), el('option',{value:'editor'},'Visual padrão do editor')); vis.value=(instPadrao()||{id:'editor'}).id;
   const per=el('select',{class:'inp',style:{width:'auto'}}, ...[1,2,3,4,5,6].map(n=>el('option',{value:n,selected:n===1},`${n} oferta${n>1?'s':''} por peça`)));
   const pk=offerPicker(pre);
   const m=modal(tbw('Novo desdobre','Nova peça'), el('div',{},
     el('p',{class:'fine',style:{marginTop:0}},'1. Formatos (pode marcar vários: gera o kit inteiro de uma vez)'), cards,
+    el('div',{class:'acts',style:{padding:'2px 0 4px',alignItems:'center'}}, el('span',{class:'fine',style:{margin:0}},'Visual dos cartazes A5, A4 e A3:'), vis, el('span',{class:'hint',style:{padding:0}},'O modelo institucional já vem com a arte oficial; story, feed e faixa seguem o visual padrão.')),
     el('p',{class:'fine'},tbw('2. Ofertas do tabloide','2. Produtos avulsos'), AV?el('button',{class:'btn sm ghost',style:{marginLeft:'8px'},onclick:()=>{ m.close(); avCatalog(); }},'Abrir o cadastro'):null), pk.node,
     el('div',{class:'acts',style:{padding:'4px 0 0',alignItems:'center'}}, el('span',{class:'fine',style:{margin:0}},'3. Distribuir:'), per, el('span',{class:'hint',style:{padding:0}},'Ex.: 12 ofertas com 1 por peça = 12 cartazes. Faixa aceita até 5.'), el('div',{style:{flex:1}}),
-      el('button',{class:'btn pri',onclick:()=>{ const refs=pk.chosen(); if(!sel.size) return toast('Escolha pelo menos um formato.');
+      el('button',{class:'btn pri',onclick:async()=>{ const refs=pk.chosen(); if(!sel.size) return toast('Escolha pelo menos um formato.');
+        localStorage.setItem(INST_LSK, vis.value); let mi=instModel(vis.value);
+        if(mi && INST_FMTS.some(f=>sel.has(f))){ try{ await instGarante(mi); }catch(e){ console.error(e); mi=null; toast('Não consegui carregar a arte do modelo institucional; os cartazes saem no visual padrão.'); } }
         const made=[];
         for(const f of Object.keys(FMTS)){ if(!sel.has(f)) continue; const n=Math.min(+per.value, FMTS[f].max); const groups=[]; if(!refs.length) groups.push([]); for(let i=0;i<refs.length;i+=n) groups.push(refs.slice(i,i+n));
           groups.forEach((g,gi)=>{ const o={}; if(f==='custom'){ o.w=Math.max(50,+cw.value||500); o.h=Math.max(50,+ch.value||700); } if(f==='faixa'){ o.w=Math.max(500,+fw.value||4000); o.h=Math.max(200,+fh.value||1000); } if(f==='feed') o.h=+feedR.value;
             const p=newPiece(f,o); p.offers=g.map(id=>offerOf(ddFindProd(id).it)); p.name = g.length===1 ? `${FMTS[f].label} · ${(p.offers[0].snap.desc||'').slice(0,28)}` : `${FMTS[f].label}${groups.length>1?' '+(gi+1):''}`;
+            if(mi && INST_FMTS.includes(f)) p.look=instLook(mi,f);
             if(g.length>=3 && f!=='faixa') p.look.layout='destaque';
             P.dd.pieces.push(p); made.push(p); }); }
         m.close(); DD.cur=made[0]?.id||DD.cur; DD.sel=null; DD.fit=true; if(ui.mode!=='dd') setMode('dd'); else ddRenderAll(); commit(true);
@@ -3129,10 +3188,12 @@ function ddInspPiece(box,p){
   box.append(el('div',{class:'kind'},el('b',{style:{background:'#ff7a1a'}}),`${tbw('Desdobre','Peça avulsa')} · ${F0.label} · ${dimTxt(p)}`));
   const size=el('div',{class:'sec'}, H('Peça'), F('Nome', txt(p,'name')),
     F('Formato', sel(p,'fmt',Object.entries(FMTS).map(([k,f])=>[k,f.label]))));
-  size.querySelector('select').addEventListener('change',()=>{ const f=FMTS[p.fmt]; p.unit=f.unit; p.w=f.w; p.h=f.h; const nl=defLook(p.fmt); ['head','foot','slot','pad','gap'].forEach(k=>{ if(k==='head'||k==='foot'||k==='slot') p.look[k]=Object.assign({},nl[k],{title:p.look[k]?.title??nl[k].title}); else p.look[k]=nl[k]; }); p.look.selo.x=null; if(p.offers.length>f.max) p.offers=p.offers.slice(0,f.max); DD.fit=true; changed({insp:true,now:true}); });
+  size.querySelector('select').addEventListener('change',()=>{ const f=FMTS[p.fmt]; p.unit=f.unit; p.w=f.w; p.h=f.h;
+    if(p.look.art){ if(INST_FMTS.includes(p.fmt)){ if(p.offers.length>f.max) p.offers=p.offers.slice(0,f.max); DD.fit=true; changed({insp:true,now:true}); return; }
+      const d0=defLook(p.fmt); delete p.look.art; delete p.look.area; p.look.card=d0.card; p.look.selo.on=true; p.look.bmode=d0.bmode; p.look.grad=d0.grad; p.look.bg=d0.bg; p.look.bg2=d0.bg2; } const nl=defLook(p.fmt); ['head','foot','slot','pad','gap'].forEach(k=>{ if(k==='head'||k==='foot'||k==='slot') p.look[k]=Object.assign({},nl[k],{title:p.look[k]?.title??nl[k].title}); else p.look[k]=nl[k]; }); p.look.selo.x=null; if(p.offers.length>f.max) p.offers=p.offers.slice(0,f.max); DD.fit=true; changed({insp:true,now:true}); });
   if(!['a4','a5','a3','story'].includes(p.fmt)){ const u=p.unit; size.append(el('div',{class:'row2'}, F(`Largura (${u})`, numIn(p,'w',{step:1,min:10})), F(`Altura (${u})`, numIn(p,'h',{step:1,min:10})))); }
   size.append(el('div',{class:'acts',style:{paddingTop:0}},
-    F0.print?el('button',{class:'btn sm ghost',onclick:()=>{ [p.w,p.h]=[p.h,p.w]; p.look.selo.x=null; DD.fit=true; changed({insp:true,now:true}); }},'Girar (retrato/paisagem)'):null,
+    F0.print&&!L.art?el('button',{class:'btn sm ghost',onclick:()=>{ [p.w,p.h]=[p.h,p.w]; p.look.selo.x=null; DD.fit=true; changed({insp:true,now:true}); }},'Girar (retrato/paisagem)'):null,
     p.fmt==='feed'?el('button',{class:'btn sm ghost',onclick:()=>{ p.h=p.h===1350?1080:1350; DD.fit=true; changed({insp:true,now:true}); }},p.h===1350?'Mudar para 1:1':'Mudar para 4:5'):null));
   size.append(spec('Arquivo final', p.unit==='px' ? `${p.w} × ${p.h} px, PNG ou JPG em RGB.${p.fmt==='story'?' Deixe preço e texto fora das faixas tracejadas (250 px em cima e embaixo, onde o Instagram põe nome e resposta).':''}` : `${dimTxt(p)} + 3 mm de sangria. ${p.w>=1000?'Grande formato: 72 a 100 dpi no tamanho real já imprime bem em lona.':'300 dpi para gráfica.'}`));
   box.append(size);
@@ -3174,6 +3235,13 @@ function ddInspPiece(box,p){
     el('div',{class:'hint'},'Mascote, selo de marca, QR code, assinatura da campanha. Ficam só nesta peça.')));
   // modelos de visual
   const md=el('div',{class:'sec'}, H('Modelos de visual'));
+  if(INST_FMTS.includes(p.fmt)){ const atual=L.art&&L.art.model;
+    md.append(el('div',{class:'hint',style:{paddingTop:0}},'Modelo institucional Soldamaq (arte oficial do Cartaz de Ofertas). Serve para cartaz A5, A4 e A3; as ofertas entram no quadro branco.'));
+    INST.forEach(m=>md.append(el('div',{class:'dd-orow'}, el('span',{class:'pill n'},'Soldamaq'), el('span',{style:{flex:1,fontSize:'12px'}}, m.name, atual===m.id?el('b',{style:{marginLeft:'6px'}},'· em uso'):null),
+      el('button',{class:'btn sm ghost',onclick:async()=>{ try{ await instAplica(p,m); changed({insp:true,now:true}); }catch(e){ console.error(e); toast('Não consegui carregar a arte do modelo. Confira a conexão e tente de novo.'); } }},'Aplicar'),
+      el('button',{class:'btn sm ghost',title:'Aplica em todos os cartazes A5, A4 e A3 deste projeto',onclick:async()=>{ const qs=P.dd.pieces.filter(q=>INST_FMTS.includes(q.fmt)); try{ for(const q of qs) await instAplica(q,m); changed({insp:true,now:true}); toast(`Modelo aplicado em <b>${qs.length}</b> cartaz(es)`); }catch(e){ console.error(e); toast('Não consegui carregar a arte do modelo. Confira a conexão e tente de novo.'); } }},'Em todos os cartazes'))));
+    if(L.art) md.append(chk(L.art,'mascote','Mostrar o mascote'));
+  }
   const nm=el('input',{class:'inp',placeholder:'Nome do modelo, ex.: Black Friday verde'});
   md.append(el('div',{class:'acts',style:{paddingTop:0}}, el('div',{style:{flex:'1 1 150px'}},nm), el('button',{class:'btn sm',onclick:()=>{ P.dd.styles.push({id:'s'+uid(), name:nm.value.trim()||`Visual ${P.dd.styles.length+1}`, fmt:p.fmt, look:clone(L)}); changed({insp:true,now:true}); toast('Modelo salvo. Aplique em outras peças do mesmo formato.'); }},'Salvar visual')));
   P.dd.styles.forEach((s,i)=>md.append(el('div',{class:'dd-orow'}, el('span',{class:'pill n'},FMTS[s.fmt].label), el('span',{style:{flex:1,fontSize:'12px'}},s.name),
@@ -3184,7 +3252,7 @@ function ddInspPiece(box,p){
   box.append(md);
   const dupSel=el('select',{class:'inp',style:{width:'auto'}}, ...Object.entries(FMTS).map(([k,f])=>el('option',{value:k},f.label)));
   box.append(el('div',{class:'sec'}, H('Ações'),
-    el('div',{class:'acts',style:{paddingTop:0}}, el('span',{class:'hint',style:{padding:0,alignSelf:'center'}},'Gerar a mesma oferta em'), dupSel, el('button',{class:'btn sm',onclick:()=>{ const f=dupSel.value; const q=newPiece(f); q.offers=p.offers.slice(0,FMTS[f].max).map(o=>Object.assign(clone(o),{id:'o'+uid()})); q.name=p.name.replace(FMTS[p.fmt].label,FMTS[f].label); if(q.name===p.name) q.name=FMTS[f].label+' · '+p.name; ['card'].forEach(k=>q.look[k]=clone(L[k])); P.dd.pieces.push(q); DD.cur=q.id; DD.sel=null; DD.fit=true; changed({insp:true,now:true}); ddRenderRail(true); }},'Gerar')),
+    el('div',{class:'acts',style:{paddingTop:0}}, el('span',{class:'hint',style:{padding:0,alignSelf:'center'}},'Gerar a mesma oferta em'), dupSel, el('button',{class:'btn sm',onclick:()=>{ const f=dupSel.value; const q=newPiece(f); q.offers=p.offers.slice(0,FMTS[f].max).map(o=>Object.assign(clone(o),{id:'o'+uid()})); q.name=p.name.replace(FMTS[p.fmt].label,FMTS[f].label); if(q.name===p.name) q.name=FMTS[f].label+' · '+p.name; if(L.art){ if(INST_FMTS.includes(f)) q.look=clone(L); } else ['card'].forEach(k=>q.look[k]=clone(L[k])); P.dd.pieces.push(q); DD.cur=q.id; DD.sel=null; DD.fit=true; changed({insp:true,now:true}); ddRenderRail(true); }},'Gerar')),
     el('div',{class:'acts',style:{paddingTop:0}},
       p.offers.length>1?el('button',{class:'btn sm',title:'Separa em uma peça para cada oferta, com o mesmo visual',onclick:()=>{ const idx=P.dd.pieces.indexOf(p); const parts=p.offers.map(o=>{ const q=clone(p); q.id='d'+uid(); q.offers=[o]; q.look.layout='auto'; q.name=`${FMTS[p.fmt].label} · ${(o.snap.desc||'').slice(0,28)}`; return q; }); P.dd.pieces.splice(idx,1,...parts); DD.cur=parts[0].id; changed({insp:true,now:true}); ddRenderRail(true); toast(`${parts.length} peças, uma por oferta`); }},'Uma peça por oferta'):null,
       el('button',{class:'btn sm',onclick:()=>{ const q=clone(p); q.id='d'+uid(); q.name=p.name+' (cópia)'; q.offers.forEach(o=>o.id='o'+uid()); q.layers.forEach(l=>l.id='l'+uid()); P.dd.pieces.splice(P.dd.pieces.indexOf(p)+1,0,q); DD.cur=q.id; changed({insp:true,now:true}); ddRenderRail(true); }},'Duplicar peça'),
@@ -3295,6 +3363,7 @@ function ddKey(e){
 
 /* ---------- exportação ---------- */
 async function renderPieceCanvas(p,{bleed=0, dpi=300}={}){
+  if(instFalta(p)) await instGarante(p.look.art.model);
   const h2c=await needLib('html2canvas',LIB.h2c); await document.fonts.ready;
   const {W,H,k}=dsz(p); const b=bleed*k;
   const host=$('#rhost'); host.innerHTML='';
