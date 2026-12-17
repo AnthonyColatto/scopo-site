@@ -869,7 +869,12 @@ function renderProduct(it, wpx, hpx, mode){
   } else if(mode==='edit'){
     card.prepend(el('div',{class:'ph-img',style:{left:imgBox.l+'px',top:imgBox.t+'px',width:imgBox.w+'px',height:imgBox.h+'px'}}, 'Foto pendente — arraste da biblioteca ou suba em lote'));
   }
-  if(it.note && !hasV){ const n=el('div',{class:'note',style:{position:'absolute',left:pad+'px',bottom:pad+'px',width:(wpx*0.36)+'px',color:s.title}}); n.textContent=it.note; card.append(n); }
+  // observação: canto de baixo à esquerda (padrão), embaixo do preço (no fluxo do texto) ou em cima à esquerda; noteX/noteY empurram em mm
+  if(it.note && !hasV){ const np=s.notePos||'be', fl=np==='preco' && card.querySelector(':scope>.fitbox .pz, :scope>.fitbox .pz-av, :scope>.fitbox .ttl');
+    if(fl){ const box=card.querySelector(':scope>.fitbox'); const alvo=box.lastElementChild&&box.lastElementChild.tagName==='DIV'&&box.children.length===2?box.lastElementChild:box;
+      const n=el('div',{class:'note',style:{color:s.title,textAlign:'right',alignSelf:'flex-end',maxWidth:(wpx*0.55)+'px',marginTop:'.25em',transform:(s.noteX||s.noteY)?`translate(${(s.noteX||0)*MM}px,${(s.noteY||0)*MM}px)`:''}}); n.textContent=it.note; alvo.append(n); }
+    else { const st={position:'absolute',left:(pad+(s.noteX||0)*MM)+'px',width:(wpx*0.36)+'px',color:s.title}; if(np==='ce') st.top=(pad+(s.noteY||0)*MM)+'px'; else st.bottom=(pad-(s.noteY||0)*MM)+'px';
+      const n=el('div',{class:'note',style:st}); n.textContent=it.note; card.append(n); } }
   return card;
 }
 /* conta os produtos que, mesmo com a foto cedendo, ficaram abaixo da letra mínima */
@@ -2922,6 +2927,7 @@ function ddBase(o){ const f=ddFindProd(o.ref); if(f) o.snap=clone(f.it); return 
 function ddItem(p,o,cell){
   const {base}=ddBase(o); const it=clone(base); const L=p.look.card;
   it.style=Object.assign({}, it.style||{}, { bg:L.bg, grad:false, bgImg:null, bmode:'cor', title:L.title, price:L.price });
+  const np=L.notePos||(p.look.art?'preco':null); if(np) it.style.notePos=np;
   for(const k in o.ov){ if(k==='style') Object.assign(it.style, o.ov.style); else if(k!=='scale') it[k]=o.ov[k]; }
   const cs=Math.max(1,Math.round(cell.w/65)), rs=Math.max(1,Math.round(cell.h/34));
   it.cs=cs; it.rs=rs; it.c=0; it.r=0;
@@ -3212,6 +3218,7 @@ function ddInspPiece(box,p){
     el('div',{class:'row2'}, F('Fundo', color(L.card,'bg')), F('Cantos (mm)', numIn(L.card,'radius',{step:.5,min:0}))),
     el('div',{class:'row2'}, F('Título', color(L.card,'title')), F('Preço', color(L.card,'price'))),
     F('Tamanho do texto', range(L.card,'scale',0.6,1.6,0.02)),
+    F('Observação (ex.: sujeito à disponibilidade)', seg({get notePos(){ return L.card.notePos||(L.art?'preco':'be'); }, set notePos(v){ L.card.notePos=v; }},'notePos',[['be','Canto de baixo'],['preco','Embaixo do preço'],['ce','Em cima']])),
     el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{L.card.bg='transparent'; changed({insp:true});}},'Sem fundo'), el('button',{class:'btn sm ghost',onclick:()=>{L.card.bg='#ffffff'; changed({insp:true});}},'Branco'))));
   box.append(el('div',{class:'sec'}, H('Fundo da peça'), bgEditor(L, realSpec(p,DH))));
   const hd=el('div',{class:'sec'}, H('Cabeçalho'), chk(L.head,'on','Mostrar cabeçalho',()=>ddRenderInsp()));
@@ -3271,7 +3278,9 @@ function ddInspOffer(box,p,o,i){
   box.append(link);
   box.append(el('div',{class:'sec'}, H('Texto só nesta peça'),
     F('Descrição · Enter quebra a linha', txt(px,'desc',{area:true,rows:3})), F('Tags · uma por linha', txt(px,'tags',{area:true,rows:2})),
-    el('div',{class:'row2'}, F('Código', txt(px,'code')), F('Observação', txt(px,'note')))));
+    el('div',{class:'row2'}, F('Código', txt(px,'code')), F('Observação', txt(px,'note'))),
+    F('Posição da observação', seg({get notePos(){ const v=o.ov.style&&o.ov.style.notePos; return v||p.look.card.notePos||(p.look.art?'preco':'be'); }, set notePos(v){ (o.ov.style=o.ov.style||{}).notePos=v; }},'notePos',[['be','Canto de baixo'],['preco','Embaixo do preço'],['ce','Em cima']])),
+    el('div',{class:'row2'}, F('Empurrar → (mm)', numIn(pst,'noteX',{step:1})), F('Empurrar ↓ (mm)', numIn(pst,'noteY',{step:1})))));
   const pr=el('div',{class:'sec'}, H('Preço só nesta peça'));
   if(base.variants&&base.variants.length) pr.append(el('div',{class:'hint'},`${base.variants.length} variações: os preços vêm do ${tbw('tabloide','cadastro')}.`));
   else { pr.append(el('div',{class:'fld'}, seg(px,'mode',[['parc','Parcelado'],['avista','À vista'],['none','Sem preço']],()=>ddRenderInsp())));
