@@ -163,6 +163,8 @@ details.grp[open]{padding-bottom:10px}
 .fpart-on{outline:1.5px dashed #2f8cff;cursor:move}
 .fpart-on.fon{outline:2px solid #2f8cff;background:rgba(47,140,255,.06)}
 .fh{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:#2f8cff;border:2px solid #fff;border-radius:2px;cursor:nwse-resize;z-index:5}
+#dstage .fh{width:calc(12px*var(--iz,1));height:calc(12px*var(--iz,1));right:calc(-6px*var(--iz,1));bottom:calc(-6px*var(--iz,1));border-width:calc(2px*var(--iz,1))}
+#dstage .fpart-on{outline-width:calc(1.5px*var(--iz,1))}#dstage .fpart-on.fon{outline-width:calc(2px*var(--iz,1))}
 .vcol{display:flex;flex-wrap:wrap;gap:.3em .45em;align-items:center;justify-content:flex-end;align-content:center;height:100%}
 .vcol .vl{display:flex;flex-direction:column;gap:.25em;align-items:flex-end}
 .vrowl{display:flex;flex-direction:column;align-items:flex-end;gap:.2em;padding:.35em 0}
@@ -749,8 +751,8 @@ function freeDefaults(it){
 function freeKeys(it){ const ks=['img','logo','ttl']; if(it.tags) ks.push('tags'); (it.imgs||[]).forEach((_,k)=>ks.push('img_'+k)); if(it.variants.length) it.variants.forEach((_,i)=>ks.push('v'+i)); else ks.push('preco'); return ks; }
 const FREE_NOME = k => k==='img'?'Foto principal':k==='logo'?'Logo / marca':k==='ttl'?'Título':k==='tags'?'Tags':k==='preco'?'Preço':k.startsWith('img_')?`Foto extra ${+k.slice(4)+1}`:k.startsWith('v')?'Variação '+(+k.slice(1)+1):k;
 function renderFree(it, card, wpx, hpx, mode, fs){
-  const s=it.style, fl=freeDefaults(it), on = mode==='edit' && ui.sel && ui.sel.id===it.id;
-  freeKeys(it).forEach(k=>{ const q=fl[k]; if(!q) return;
+  const s=it.style, fl=freeDefaults(it), on = mode==='edit' && (it._ddOn || (ui.mode!=='dd' && ui.sel && ui.sel.id===it.id)), fsel = it._ddOn ? DD.fsel : ui.fsel;
+  freeKeys(it).forEach(k=>{ const q=fl[k]; if(!q) return; if(s.noImg && k.startsWith('img')) return;
     let html='', box=true;
     if(k==='img'){ html=imgPart(asset(it.img),mode,s.imgRot); box=false; }
     else if(k.startsWith('img_')){ html=imgPart(asset((it.imgs||[])[+k.slice(4)]),mode); box=false; }
@@ -759,7 +761,7 @@ function renderFree(it, card, wpx, hpx, mode, fs){
     else if(k==='tags'){ html=tagsHTML(it,s); }
     else if(k==='preco'){ html=`<div style="display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;height:100%">${brandHTML(it,s)}${priceBlock(it,s,{big:3.3})}</div>`; }
     else { const v=it.variants[+k.slice(1)]; if(!v) return; html=`<div class="vrowl" style="height:100%;justify-content:center"><div class="vhead" style="justify-content:flex-end">${pillsHTML(v,s)}</div>${priceBlock(vitOf(v),s,{big:2.7})}</div>`; }
-    const d=el('div',{class:'fpart'+(box?' fbox':'')+(on?' fpart-on':'')+(on&&ui.fsel===k?' fon':''),style:{left:q.x+'%',top:q.y+'%',width:q.w+'%',height:q.h+'%',zIndex:q.z||1,fontSize:(q.s||1)+'em'}});
+    const d=el('div',{class:'fpart'+(box?' fbox':'')+(on?' fpart-on':'')+(on&&fsel===k?' fon':''),style:{left:q.x+'%',top:q.y+'%',width:q.w+'%',height:q.h+'%',zIndex:q.z||1,fontSize:(q.s||1)+'em'}});
     d.style.setProperty('--fs',(fs*(q.s||1))+'px'); d.dataset.k=k; d.innerHTML=box?`<div class="ffit">${html}</div>`:html; if(on) d.append(el('div',{class:'fh'})); card.append(d);
   });
 }
@@ -2847,7 +2849,7 @@ const FMTS = {
   feed:  { label:'Feed',          unit:'px', w:1080, h:1350, max:6,  print:false },
   faixa: { label:'Faixa 4×1',     unit:'mm', w:4000, h:1000, max:5,  print:true, slot:true },
 };
-const DD = { cur:null, sel:null, zoom:1, fit:true, drag:null, multi:new Set(), anchor:null };
+const DD = { cur:null, sel:null, fsel:null, zoom:1, fit:true, drag:null, multi:new Set(), anchor:null };
 function ddEnsure(){ P.dd = P.dd || {}; P.dd.pieces = P.dd.pieces || []; P.dd.styles = P.dd.styles || []; if(P.dd.logo===undefined) P.dd.logo=null; }
 const ddCur = () => P.dd.pieces.find(p=>p.id===DD.cur) || null;
 function dsz(p){ const k = 210/Math.min(p.w,p.h); return { W:p.w*k, H:p.h*k, k }; }
@@ -2943,7 +2945,17 @@ function ovProxy(p,o,sub){
   const t=()=> sub ? (o.ov.style=o.ov.style||{}) : o.ov;
   return new Proxy({}, { get:(_,k)=>{ const s=sub?(o.ov.style||{}):o.ov; return (k in s)? s[k] : base()[k]; }, set:(_,k,v)=>{ t()[k]=v; return true; } });
 }
-const OV_LABEL={desc:'descrição',tags:'tags',code:'código',note:'observação',mode:'tipo de preço',de:'preço de',x:'parcelas',parc:'parcela',total:'total',avista:'à vista',img:'foto',scale:'tamanho do texto',style:'cores e foto'};
+/* diagramação à mão da oferta, só nesta peça: o.ov.free liga/desliga; o.ov.fl guarda as posições em % do cartão.
+   Sem ajuste, a oferta segue o tabloide (se o produto está à mão lá, vem à mão aqui também). */
+function ddFreeOwn(p,o,i){
+  const cell=ddLayout(p).cells[i]; if(!cell) return {};
+  if(!o.ov.fl){ const it=ddItem(p,o,cell); const fl=clone(it.free&&it.fl?it.fl:{});
+    if(!(it.free&&it.fl) && cell.h>cell.w*1.05){ // cartão em pé: foto no meio, título em cima, preço embaixo
+      Object.assign(fl,{logo:{x:3,y:2,w:30,h:8,s:1,z:2}, ttl:{x:35,y:2,w:62,h:15,s:1,z:1}, img:{x:4,y:26,w:92,h:44,s:1,z:1}, preco:{x:28,y:71,w:69,h:27,s:1,z:1}}); if(it.tags) fl.tags={x:35,y:17.5,w:62,h:7,s:1,z:1}; }
+    o.ov.fl=fl; }
+  o.ov.free=true; const it=ddItem(p,o,cell); freeDefaults(it); return o.ov.fl;
+}
+const OV_LABEL={free:'diagramação à mão',desc:'descrição',tags:'tags',code:'código',note:'observação',mode:'tipo de preço',de:'preço de',x:'parcelas',parc:'parcela',total:'total',avista:'à vista',img:'foto',scale:'tamanho do texto',style:'cores e foto'};
 function priceTxt(it){ if(it.variants&&it.variants.length) return `${it.variants.length} variações`; if(it.mode==='parc') return `${it.x||'?'}x ${fmt(it.parc??(it.total/it.x))}`; if(it.mode==='avista') return `só ${fmt(it.avista)}`; return 'sem preço'; }
 
 /* ---------- layout ---------- */
@@ -3032,7 +3044,7 @@ function renderPiece(p, opts={}){
     root.append(d); }
   // ofertas
   R.cells.forEach((c,i)=>{ const o=p.offers[i]; const it=ddItem(p,o,c); const w=c.w*MM, h=c.h*MM;
-    const sel=edit&&DD.sel&&DD.sel.kind==='offer'&&DD.sel.i===i;
+    const sel=edit&&DD.sel&&DD.sel.kind==='offer'&&DD.sel.i===i; if(sel&&it.free) it._ddOn=true;
     const wrap=el('div',{class:'it doff'+(sel?' sel':''),style:at(c,{zIndex:10,borderRadius:L.card.radius*MM+'px',overflow:'hidden'})}); wrap.dataset.oi=i;
     wrap.append(renderProduct(it,w,h,edit?'edit':'export'));
     if(edit && !ddFindProd(o.ref)) wrap.append(el('div',{class:'dd-unlink',title:tbw('O produto saiu do tabloide','O produto saiu do cadastro')+': a peça usa a última versão guardada'},tbw('fora do tabloide','fora do cadastro')));
@@ -3065,7 +3077,7 @@ function ddRenderStage(){
     else holder.append(el('div',{class:'dd-empty'}, el('h3',{},'Desdobres do tabloide'), el('p',{},'Escolha ofertas do tabloide e gere cartaz, story, feed e faixa com o mesmo preço, a mesma foto e o visual da campanha. O que você ajustar aqui não mexe no tabloide.'), el('button',{class:'btn pri',onclick:()=>ddNewModal()},'+ Novo desdobre')));
     $('#z-val').textContent='—'; return; }
   const {W,H}=dsz(p); if(DD.fit) DD.zoom=ddFit(p);
-  const sp=el('div',{class:'spread',id:'dstage',style:{transform:`scale(${DD.zoom})`}});
+  const sp=el('div',{class:'spread',id:'dstage',style:{transform:`scale(${DD.zoom})`}}); sp.style.setProperty('--iz', String(1/DD.zoom));
   sp.append(renderPiece(p,{mode:'edit'}));
   holder.style.width=W*MM*DD.zoom+'px'; holder.style.height=H*MM*DD.zoom+'px'; holder.append(sp); fitCards(sp); fitTexts(sp);
   lab.append(el('span',{},el('b',{},p.name), `${FMTS[p.fmt].label} · ${dimTxt(p)} · ${p.offers.length} oferta${p.offers.length===1?'':'s'}`));
@@ -3207,7 +3219,7 @@ function ddInspPiece(box,p){
   box.append(size);
   // ofertas
   const of=el('div',{class:'sec'}, H(`Ofertas (${p.offers.length}/${F0.max})`));
-  p.offers.forEach((o,i)=>{ const b=ddBase(o); const it=b.base; const n=Object.keys(o.ov).filter(k=>k!=='style'||Object.keys(o.ov.style||{}).length).length;
+  p.offers.forEach((o,i)=>{ const b=ddBase(o); const it=b.base; const n=Object.keys(o.ov).filter(k=>k!=='fl'&&(k!=='style'||Object.keys(o.ov.style||{}).length)).length;
     of.append(el('div',{class:'dd-orow'}, el('div',{class:'dd-pth',style:{backgroundImage:asset(o.ov.img||it.img)?`url(${asset(o.ov.img||it.img)})`:'none'}}),
       el('button',{class:'dd-oname',onclick:()=>{ DD.sel={kind:'offer',i}; ddRenderStage(); ddRenderInsp(); }}, el('span',{},it.desc||'—'), el('small',{}, `${b.live?'vinculada':tbw('fora do tabloide','fora do cadastro')}${n?` · ${n} ajuste(s)`:''} · ${priceTxt(Object.assign({},it,o.ov))}`)),
       el('button',{class:'x',title:'Subir',onclick:()=>{ if(i>0){ [p.offers[i-1],p.offers[i]]=[p.offers[i],p.offers[i-1]]; changed({insp:true,now:true}); } }},'↑'),
@@ -3273,8 +3285,8 @@ function ddInspOffer(box,p,o,i){
   box.append(el('div',{class:'kind'},el('b'),`Oferta ${i+1} de ${p.offers.length} · ${p.name}`));
   const link=el('div',{class:'sec'}, H(tbw('Vínculo com o tabloide','Vínculo com o cadastro')),
     el('div',{class:'hint'}, b.live ? (b.live.pi===-2 ? 'Vinculada ao produto do cadastro de avulsos. Preço, foto e textos acompanham o cadastro, menos o que você ajustar aqui.' : `Vinculada ao produto da ${b.live.pi>=0?'lâmina '+(b.live.pi+1):'bandeja'}. Preço, foto e textos acompanham o tabloide, menos o que você ajustar aqui.`) : tbw('O produto saiu do tabloide. A peça usa a última versão guardada.','O produto saiu do cadastro. A peça usa a última versão guardada.')));
-  const keys=Object.keys(o.ov).filter(k=>k!=='style'||Object.keys(o.ov.style||{}).length);
-  if(keys.length){ link.append(el('div',{class:'acts',style:{paddingTop:0}}, ...keys.map(k=>el('button',{class:'btn sm ghost',title:tbw('Voltar ao valor do tabloide','Voltar ao valor do cadastro'),onclick:()=>{ delete o.ov[k]; changed({insp:true,now:true}); }},`${OV_LABEL[k]||k} ×`)), el('button',{class:'btn sm',onclick:()=>{ o.ov={}; changed({insp:true,now:true}); }},tbw('Restaurar tudo do tabloide','Restaurar tudo do cadastro')))); link.append(el('div',{class:'hint'},tbw('Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao tabloide.','Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao cadastro.'))); }
+  const keys=Object.keys(o.ov).filter(k=>k!=='fl'&&(k!=='style'||Object.keys(o.ov.style||{}).length));
+  if(keys.length){ link.append(el('div',{class:'acts',style:{paddingTop:0}}, ...keys.map(k=>el('button',{class:'btn sm ghost',title:tbw('Voltar ao valor do tabloide','Voltar ao valor do cadastro'),onclick:()=>{ delete o.ov[k]; if(k==='free') delete o.ov.fl; changed({insp:true,now:true}); }},`${OV_LABEL[k]||k} ×`)), el('button',{class:'btn sm',onclick:()=>{ o.ov={}; changed({insp:true,now:true}); }},tbw('Restaurar tudo do tabloide','Restaurar tudo do cadastro')))); link.append(el('div',{class:'hint'},tbw('Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao tabloide.','Os botões acima mostram o que foi ajustado só nesta peça. Clique para voltar ao cadastro.'))); }
   if(b.live && b.live.pi===-2) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',title:'Muda o produto em todas as peças que usam ele',onclick:()=>avEdit(b.live.it)},'Editar no cadastro')));
   else if(b.live) link.append(el('div',{class:'acts',style:{paddingTop:0}}, el('button',{class:'btn sm ghost',onclick:()=>{ setMode('tab'); if(b.live.pi>=0){ ui.spread=spreadOf(b.live.pi); ui.sel={id:o.ref}; } renderAll(); }},'Abrir no tabloide')));
   box.append(link);
@@ -3290,14 +3302,35 @@ function ddInspOffer(box,p,o,i){
     if(px.mode==='parc') pr.append(el('div',{class:'row3'}, F('Vezes', numIn(px,'x',{min:1,step:1})), F('Parcela', money(px,'parc')), F('Total', money(px,'total'))));
     if(px.mode==='avista') pr.append(F('Só R$', money(px,'avista'))); }
   box.append(pr);
+  const cellI=ddLayout(p).cells[i], itI=cellI?ddItem(p,o,cellI):null, livre=!!(itI&&itI.free);
+  const fr=el('div',{class:'sec'}, H('Diagramar à mão'));
+  if(!livre){
+    fr.append(el('div',{class:'hint'},'Solta a oferta do automático: foto, título, tags, logo e preço viram peças que você arrasta, estica e aumenta direto no cartão. Vale só para esta peça; preço e textos continuam ligados ao '+tbw('tabloide.','cadastro.')),
+      el('div',{class:'acts'}, el('button',{class:'btn sm pri',onclick:()=>{ ddFreeOwn(p,o,i); DD.fsel=null; changed({insp:true,now:true}); toast('Diagramação à mão: clique numa parte da oferta e arraste. O quadradinho azul estica (Shift mantém a proporção).'); }},'Diagramar à mão')));
+  } else {
+    const herd=!('free' in o.ov);
+    fr.append(el('div',{class:'hint'}, herd?'Este produto já vem diagramado à mão do tabloide. Ao mexer aqui, as posições passam a valer só nesta peça. ':'', 'Clique numa parte da oferta e arraste; o quadradinho azul estica (Shift mantém a proporção). As setas empurram a parte escolhida (Shift = passo maior).'));
+    const fl=itI.fl||{};
+    freeKeys(itI).forEach(k=>{ const q=fl[k]; if(!q) return; if(itI.style.noImg && k.startsWith('img')) return;
+      const lab=el('button',{class:'dd-oname',style:{flex:1,fontSize:'12px',fontWeight:DD.fsel===k?'700':'400',color:DD.fsel===k?'var(--ui-accent)':''},onclick:()=>{ DD.fsel=k; ddRenderStage(); ddRenderInsp(); }},FREE_NOME(k));
+      const b=(t,tt,fn)=>el('button',{class:'btn sm ghost',title:tt,onclick:()=>{ const q2=ddFreeOwn(p,o,i)[k]; if(q2) fn(q2); DD.fsel=k; changed({insp:true,now:true}); }},t);
+      fr.append(el('div',{class:'dd-orow',style:{display:'flex',gap:'4px',alignItems:'center',padding:'3px 0'}}, lab,
+        b(k.startsWith('img')?'−':'A−', k.startsWith('img')?'Diminuir':'Texto menor', q=>{ if(k.startsWith('img')){ const cx=q.x+q.w/2, cy=q.y+q.h/2; q.w=Math.max(4,q.w*0.92); q.h=Math.max(4,q.h*0.92); q.x=cx-q.w/2; q.y=cy-q.h/2; } else q.s=Math.max(.4,Math.round(((q.s||1)-.1)*10)/10); }),
+        b(k.startsWith('img')?'+':'A+', k.startsWith('img')?'Aumentar':'Texto maior', q=>{ if(k.startsWith('img')){ const cx=q.x+q.w/2, cy=q.y+q.h/2; q.w=Math.min(160,q.w*1.08); q.h=Math.min(160,q.h*1.08); q.x=cx-q.w/2; q.y=cy-q.h/2; } else q.s=Math.min(3,Math.round(((q.s||1)+.1)*10)/10); }),
+        b('Frente','Trazer para a frente', q=>{ const mx=Math.max(...Object.values(ddFreeOwn(p,o,i)).map(x=>x.z||1)); q.z=mx+1; }))); });
+    fr.append(el('div',{class:'acts'},
+      el('button',{class:'btn sm ghost',title:'Volta as partes para a posição inicial',onclick:()=>{ delete o.ov.fl; if(herd){ o.ov.free=true; } ddFreeOwn(p,o,i); DD.fsel=null; changed({insp:true,now:true}); }},'Reorganizar'),
+      el('button',{class:'btn sm',onclick:()=>{ o.ov.free=false; DD.fsel=null; changed({insp:true,now:true}); }},'Voltar ao automático')));
+  }
   box.append(el('div',{class:'sec'}, H('Foto e enquadramento'),
     el('div',{class:'acts',style:{paddingTop:0}}, imgPick(id=>{ o.ov.img=id; changed({insp:true}); },'Outra foto só aqui'), (o.ov.img||base.img)?el('button',{class:'btn sm',onclick:async()=>{ o.ov.img=await reprocess(o.ov.img||base.img); changed({insp:true}); toast('Fundo removido'); }},'Remover fundo'):null),
-    F('Imagem', el('div',{class:'row3',style:{padding:0}}, range(pst,'imgZoom',0.5,2.2,0.05), range(pst,'imgX',-60,60,0.5), range(pst,'imgY',-60,60,0.5))),
-    el('div',{class:'hint',style:{display:'flex',justifyContent:'space-between'}},el('span',{},'zoom'),el('span',{},'horizontal'),el('span',{},'vertical')),
-    F('Disposição', seg(pst,'layout',[['auto','Automática'],['lado','Foto ao lado'],['topo','Foto em cima']])),
+    livre?null:F('Imagem', el('div',{class:'row3',style:{padding:0}}, range(pst,'imgZoom',0.5,2.2,0.05), range(pst,'imgX',-60,60,0.5), range(pst,'imgY',-60,60,0.5))),
+    livre?null:el('div',{class:'hint',style:{display:'flex',justifyContent:'space-between'}},el('span',{},'zoom'),el('span',{},'horizontal'),el('span',{},'vertical')),
+    livre?null:F('Disposição', seg(pst,'layout',[['auto','Automática'],['lado','Foto ao lado'],['topo','Foto em cima']])),
     chk(pst,'noImg','Sem foto nesta peça (só texto e preço)',()=>changed({insp:true,now:true})),
     F('Tamanho do texto desta oferta', range(px,'scale',0.6,1.6,0.02)),
     el('div',{class:'row2'}, F('Cor do título', color(pst,'title')), F('Cor do preço', color(pst,'price')))));
+  box.append(fr);
   box.append(el('div',{class:'acts'},
     el('button',{class:'btn sm',onclick:()=>{ if(i>0){ [p.offers[i-1],p.offers[i]]=[p.offers[i],p.offers[i-1]]; DD.sel.i=i-1; changed({insp:true,now:true}); } }},'← Antes'),
     el('button',{class:'btn sm',onclick:()=>{ if(i<p.offers.length-1){ [p.offers[i+1],p.offers[i]]=[p.offers[i],p.offers[i+1]]; DD.sel.i=i+1; changed({insp:true,now:true}); } }},'Depois →'),
@@ -3342,13 +3375,21 @@ $('#dws').addEventListener('pointerdown',e=>{
   const ly=e.target.closest('.ly'), se=e.target.closest('.dsel'), of=e.target.closest('.doff');
   if(ly){ const l=p.layers.find(x=>x.id===ly.dataset.lid); if(!l) return; DD.sel={kind:'layer',id:l.id}; DD.drag={kind:hdl?'lres':'lmove',l,sx:pt.x,sy:pt.y,ox:l.x,oy:l.y,ow:l.w,oh:l.h}; }
   else if(se){ const s=p.look.selo; const sp=seloPos(p,ddLayout(p)); s.x=sp.x; s.y=sp.y; DD.sel={kind:'selo'}; DD.drag={kind:hdl?'sres':'smove',s,sx:pt.x,sy:pt.y,ox:sp.x,oy:sp.y,os:s.size}; }
-  else if(of){ const i=+of.dataset.oi; DD.sel={kind:'offer',i}; DD.drag={kind:'omove',i,sx:e.clientX,sy:e.clientY,moved:false}; }
+  else if(of && e.target.closest('.fpart-on')){ const i=+of.dataset.oi, fp=e.target.closest('.fpart-on'), k=fp.dataset.k; const q=ddFreeOwn(p,p.offers[i],i)[k]; if(!q) return;
+    const r=of.getBoundingClientRect(); const novo=DD.fsel!==k; DD.fsel=k; DD.drag={kind:e.target.classList.contains('fh')?'fres':'fmove', q, o:Object.assign({},q), sx:e.clientX, sy:e.clientY, cw:r.width, ch:r.height, moved:false};
+    if(novo){ ddRenderStage(); ddRenderInsp(); } e.preventDefault(); return; }
+  else if(of){ const i=+of.dataset.oi; if(!(DD.sel&&DD.sel.kind==='offer'&&DD.sel.i===i)) DD.fsel=null; DD.sel={kind:'offer',i}; DD.drag={kind:'omove',i,sx:e.clientX,sy:e.clientY,moved:false}; }
   else DD.sel=null;
   ddRenderStage(); ddRenderInsp(); e.preventDefault();
 });
 let ddRaf=0;
 addEventListener('pointermove',e=>{ const d=DD.drag; if(!d) return; const p=ddCur(); if(!p) return;
   if(d.kind==='omove'){ if(Math.hypot(e.clientX-d.sx,e.clientY-d.sy)>6) d.moved=true; if(!d.moved) return; document.querySelectorAll('.doff.drop-hot').forEach(n=>n.classList.remove('drop-hot')); const t=document.elementFromPoint(e.clientX,e.clientY)?.closest('.doff'); if(t && +t.dataset.oi!==d.i) t.classList.add('drop-hot'); return; }
+  if(d.kind==='fmove'||d.kind==='fres'){ const dx=(e.clientX-d.sx)/d.cw*100, dy=(e.clientY-d.sy)/d.ch*100, q=d.q, r2=v=>Math.round(v*2)/2;
+    if(!d.moved && Math.abs(dx)+Math.abs(dy)<0.3) return; d.moved=true;
+    if(d.kind==='fres'){ q.w=r2(Math.max(4,Math.min(160,d.o.w+dx))); q.h=e.shiftKey ? r2(Math.max(4,q.w*d.o.h/d.o.w)) : r2(Math.max(4,Math.min(160,d.o.h+dy))); }
+    else { q.x=r2(Math.max(-60,Math.min(100,d.o.x+dx))); q.y=r2(Math.max(-60,Math.min(100,d.o.y+dy))); }
+    cancelAnimationFrame(ddRaf); ddRaf=requestAnimationFrame(ddRenderStage); return; }
   const pt=ddPt(e), dx=pt.x-d.sx, dy=pt.y-d.sy;
   if(d.kind==='lmove'){ d.l.x=d.ox+dx; d.l.y=d.oy+dy; } if(d.kind==='lres'){ d.l.w=Math.max(5,d.ow+dx); d.l.h=Math.max(3,d.oh+dy); if(d.l.kind==='image'){ d.l.h=d.l.w*d.oh/d.ow; } }
   if(d.kind==='smove'){ d.s.x=d.ox+dx; d.s.y=d.oy+dy; } if(d.kind==='sres'){ d.s.size=Math.max(12,d.os+Math.max(dx,dy)); }
@@ -3362,7 +3403,7 @@ function ddKey(e){
   const mod=e.ctrlKey||e.metaKey; const p=ddCur();
   if(mod&&e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
   if(mod&&e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
-  if(e.key==='Escape'){ DD.sel=null; DD.multi.clear(); ddRenderStage(); ddRenderInsp(); ddRenderRail(true); return; }
+  if(e.key==='Escape'){ if(DD.fsel){ DD.fsel=null; ddRenderStage(); ddRenderInsp(); return; } DD.sel=null; DD.multi.clear(); ddRenderStage(); ddRenderInsp(); ddRenderRail(true); return; }
   if(mod&&e.key.toLowerCase()==='a'){ e.preventDefault(); P.dd.pieces.forEach(q=>DD.multi.add(q.id)); ddRenderRail(true); return; }
   if((e.key==='Delete'||e.key==='Backspace') && DD.multi.size && !DD.sel){ e.preventDefault(); ddDelMulti(); return; }
   if(!p||!DD.sel) return; const s=DD.sel;
@@ -3370,6 +3411,7 @@ function ddKey(e){
   const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}; const dv=dirs[e.key]; if(!dv) return; e.preventDefault(); const st=e.shiftKey?5:0.5;
   if(s.kind==='layer'){ const l=p.layers.find(x=>x.id===s.id); if(l){ l.x+=dv[0]*st; l.y+=dv[1]*st; } }
   if(s.kind==='selo'){ const sp=seloPos(p,ddLayout(p)); p.look.selo.x=sp.x+dv[0]*st; p.look.selo.y=sp.y+dv[1]*st; }
+  if(s.kind==='offer' && DD.fsel && p.offers[s.i]){ const q=ddFreeOwn(p,p.offers[s.i],s.i)[DD.fsel]; if(q){ const pc=e.shiftKey?2:0.5; q.x=Math.round((q.x+dv[0]*pc)*2)/2; q.y=Math.round((q.y+dv[1]*pc)*2)/2; } }
   changed({insp:true});
 }
 
